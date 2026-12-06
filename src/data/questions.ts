@@ -141,7 +141,7 @@ export const QUESTIONS: QuestionRecord[] = [
       family: { type: '形式错', rule: 'two 是数词且大于 1，后面必须用复数名词 families' },
     },
     clues: ['two 是数词 > 1 → 后面接复数名词', 'family 以"辅音字母 + y"结尾 → 变 y 为 i 加 -es → families'],
-    cheatRefs: [{ g: '名词', rows: [3, 4] }],
+    cheatRefs: [{ g: '名词', rows: [4] }],
     parts: [
       { t: 'Two', c: 'attrib', label: '数词定语' },
       { t: '', blank: true, label: '主语位置' },
@@ -254,7 +254,7 @@ export const QUESTIONS: QuestionRecord[] = [
       play: { type: '形式错', rule: 'Look! 提示动作正在发生，要用进行时' },
     },
     clues: ['Look! 提示动作正在发生 → 现在进行时 be + doing', 'the children 是复数 → be 动词用 are，不用 is'],
-    cheatRefs: [{ g: '动词', rows: [2, 3] }],
+    cheatRefs: [{ g: '动词', rows: [3] }],
     parts: [
       { t: 'Look!', c: 'adv', label: '提示语' },
       { t: 'The children', c: 'subj', label: '主语' },
@@ -446,7 +446,7 @@ export const QUESTIONS: QuestionRecord[] = [
       { t: 'in class.', c: 'adv', label: '地点状语' },
     ],
     hard: false,
-    difficulty: '中考',
+    difficulty: '基础',
     variantGroup: 4,
   },
   {
@@ -568,7 +568,7 @@ export const QUESTIONS: QuestionRecord[] = [
       { t: 'came and helped us.', c: 'pred', label: '谓语' },
     ],
     hard: false,
-    difficulty: '基础',
+    difficulty: '中考',
     variantGroup: 7,
   },
   {
@@ -1180,21 +1180,22 @@ export const QUESTIONS: QuestionRecord[] = [
     id: 'th1',
     pre: 'Our classroom is on the ',
     post: ' floor.',
-    given: 'three',
+    given: 'four',
     pos: '数词',
     point: 'the + 序数词表"第几"',
     pointOptions: ['the + 序数词表"第几"', '基数词变序数词', '单复数（规则）', '比较级'],
-    pointHint: '空格前的 the 和后面的名词 floor 连着——"第几层"用序数词：考 the + 序数词表"第几"。',
+    pointHint:
+      '空格前的 the 和后面的名词 floor 连着——"第几层"这个位置要用序数词；four → fourth 没有拼写难点，考点是认出这个结构：the + 序数词表"第几"。',
     icptWhy:
       '空格前面是 <b>the</b>，空格修饰后面的名词 <b>floor</b>，充当<b>定语</b>；它说的是教室在第几层。想想：能站在"the + ____ + 名词"这个位置上的，是什么词性的词？',
-    answer: 'third',
+    answer: 'fourth',
     wrong: {
-      three: { type: '形式错', rule: 'the + "第几" → 序数词 third' },
-      threeth: { type: '拼写错', rule: 'three 的序数词是不规则变化 third（不是 threeth）' },
-      thirdly: { type: '形式错', rule: 'thirdly 是列条目用的"第二点"；说"第三层"用 third' },
+      four: { type: '形式错', rule: 'the + "第几" → 序数词 fourth' },
+      forth: { type: '拼写错', rule: 'four 加 th：fourth；forth 是"向前"，是另一个词' },
+      fourthly: { type: '形式错', rule: 'fourthly 是列条目用的；说"第四层"用 fourth' },
     },
-    clues: ['on the + 序数词 + floor：第三层楼', 'three → third，不规则拼写'],
-    cheatRefs: [{ g: '数词', rows: [0, 2] }],
+    clues: ['on the + 序数词 + floor：第四层楼', 'four → fourth，直接加 th（无拼写难点，考点在认结构）'],
+    cheatRefs: [{ g: '数词', rows: [0] }],
     parts: [
       { t: 'Our classroom', c: 'subj', label: '主语' },
       { t: 'is', c: 'pred', label: '系动词' },
@@ -1214,7 +1215,8 @@ export const QUESTIONS: QuestionRecord[] = [
     pos: '数词',
     point: 'the + 序数词表"第几"',
     pointOptions: ['the + 序数词表"第几"', '基数词变序数词', '单复数（规则）', '比较级'],
-    pointHint: '空格和 the 连着、后面还跟着 longest——"第几 + 最……"结构：考 the + 序数词表"第几"。',
+    pointHint:
+      '空格和 the 连着、后面还跟着 longest——"第几 + 最……"结构要用序数词；two → second 的拼写没有新难点，考点是认出这个结构：the + 序数词表"第几"。',
     icptWhy:
       '空格前面是 <b>the</b>，空格后面紧跟着 <b>longest</b>，一起修饰名词 <b>river</b>，充当<b>定语</b>。想想：能站在"the + ____ + 名词"这个位置上的，是什么词性的词？',
     answer: 'second',

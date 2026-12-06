@@ -31,7 +31,7 @@ const SCOPE_SHAPE: Record<string, number> = {
 /** bank 级内容承诺（spec 数据模型 / 12 票）：50 题、基础:中考 ≈ 3:7 */
 const BANK_SIZE = 50
 const RATIO_TARGET = 0.3 // 基础:中考 = 3:7
-const RATIO_TOLERANCE = 0.06 // 50 题时 = ±3 题容差
+const RATIO_TOLERANCE = 0.06 // 按占比给、不随题量缩放（50 题时相当于 ±3 题）
 
 /**
  * icptWhy 词性结论越界检测：「填/用/选 + 六词性」直接说出了该填什么词性。
@@ -256,7 +256,8 @@ function validateQuestion(q: QuestionRecord, ctx: QuestionCtx): void {
 
   // icptWhy 纪律（spec 故事 18）：判定依据只说到成分位置为止——
   // 不得替学生说出"因此要填什么词性"，且以问句收尾把最后一跳留给他
-  if (ICPT_CONCLUSION_RE.test(q.icptWhy)) {
+  //（先剥 HTML 标签再测，防止"用<b>形容词"这类标签隔断绕过正则）
+  if (ICPT_CONCLUSION_RE.test(q.icptWhy.replace(/<[^>]+>/g, ''))) {
     at('question/icpt-conclusion', 'icptWhy 出现词性结论（"填/用/选 + 词性"）——判定依据只说到成分位置为止')
   }
   if (q.icptWhy && !q.icptWhy.endsWith('？')) {
