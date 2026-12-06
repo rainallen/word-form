@@ -19,9 +19,6 @@ import type {
   Rng,
 } from './types'
 
-/** 每组练习默认题数（spec：默认 10，档位设置在 07 票接入） */
-export const PRACTICE_GROUP_DEFAULT = 10
-
 /** 步骤名（固定三步：判词性 → 选考点 → 填形式） */
 export const STEP_NAMES: Readonly<Record<1 | 2 | 3, string>> = { 1: '判词性', 2: '选考点', 3: '填形式' }
 
@@ -70,21 +67,21 @@ export interface PracticeSession {
   prog: QuestionProgress | null
   clean: number
   flawed: number
+  /** 临时范围（错题本「只练这个考点」发起；null = 常规范围组） */
+  tempPoint: string | null
+  /** 本轮进度快照（开组时算好）：池内此前已做数 / 池总数——临时范围组不显示，null */
+  roundPrior: number | null
+  roundTotal: number | null
 }
 
 /** Fisher-Yates 洗牌（引擎内一切随机只经注入的 rng） */
-function shuffle<T>(items: readonly T[], rng: Rng): T[] {
+export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
   const out = [...items]
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1))
     ;[out[i], out[j]] = [out[j], out[i]]
   }
   return out
-}
-
-/** 全范围简单随机抽一组：洗牌后取前 groupCount 题（组内天然不重复；题不足则整组更短） */
-export function drawGroup(questions: QuestionRecord[], rng: Rng, groupCount: number): QuestionRecord[] {
-  return shuffle(questions, rng).slice(0, groupCount)
 }
 
 /* ---- 判分与归因（spec：与考试同口径） ---- */
@@ -313,17 +310,34 @@ export function questionVm(session: PracticeSession): PracticeQuestionVm | null 
 
 export function sessionVm(session: PracticeSession | null): PracticeSessionVm | null {
   if (!session) return null
+  // 临时范围横幅与进度行说明：全程（题面与组末小结）都随会话携带，文案出自引擎
+  const tempScope = session.tempPoint
+    ? {
+        point: session.tempPoint,
+        banner: `临时范围 · ${session.tempPoint} —— 仅本次练习生效，设置页的长期范围保持不变`,
+      }
+    : null
+  // 本轮进度随组内作答推进（开组快照 + 本组已解决数；重置开新轮后从 0 起）
+  const done = session.roundPrior !== null ? session.roundPrior + session.clean + session.flawed : null
+  const modeNote = session.tempPoint
+    ? '临时范围 · 仅本次生效'
+    : `本轮进度 ${done} / ${session.roundTotal} · 范围内随机、不重复（一轮制）`
+  const sessionNote = `${modeNote} · 一组 ${session.queue.length} 题 · 题卡不显示考点 / 难度`
   const question = questionVm(session)
   if (question) {
-    return { question, summary: null, progressLabel: `第 ${question.no} / ${question.total} 题` }
+    return { question, summary: null, progressLabel: `第 ${question.no} / ${question.total} 题`, tempScope, sessionNote }
   }
   const summary: PracticeSummaryVm = {
+    title: session.tempPoint ? '这组临时范围练习完成' : '这一组练完了',
     total: session.queue.length,
     clean: session.clean,
     flawed: session.flawed,
     line: `共 ${session.queue.length} 题：一次过关 ${session.clean} 题、记错 ${session.flawed} 题`,
+    note: session.tempPoint
+      ? '下一组自动从这个考点没做过的题里随机抽（临时范围不改动设置页的长期范围）；记错的题已进错题本与待重做队列（隔天可重做）。'
+      : '下一组自动从本轮没做过的题里随机抽，全部做完会自动重开一轮并重新洗牌；记错的题已进错题本与待重做队列（隔天可重做）。',
   }
-  return { question: null, summary, progressLabel: null }
+  return { question: null, summary, progressLabel: null, tempScope, sessionNote }
 }
 
 /* ---- 判分（规范化 + wrong 映射归因；练习与测验同口径） ---- */

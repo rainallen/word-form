@@ -55,10 +55,18 @@ const T2: QuestionRecord = {
   wrong: {},
 }
 
-const TEST_BANK: Bank = { questions: [T1, T2], cheat: [], scope: [] }
+// 范围树覆盖两题考点（07 票起抽题按范围过滤；组结构与真实 SCOPE 一致性由题库校验器把守）
+const TEST_BANK: Bank = {
+  questions: [T1, T2],
+  cheat: [],
+  scope: [
+    { g: '形容词', leaves: ['比较级'] },
+    { g: '名词', leaves: ['单复数（规则）'] },
+  ],
+}
 
 /** 单题库：判分与状态机分支测试用（当前题恒为 T1，消除随机顺序） */
-const SOLO_BANK: Bank = { questions: [T1], cheat: [], scope: [] }
+const SOLO_BANK: Bank = { ...TEST_BANK, questions: [T1] }
 
 function newEngine(storage: MemoryStorage, bank: Bank = TEST_BANK): Engine {
   return createEngine({ storage, clock: fixedClock(T0), rng: seededRng(20261206), bank })
@@ -423,8 +431,8 @@ describe('揭示与记档（错题本 / 待重做 / 错因四类按档案持久�
     engine.submitFill('zzz')
     engine.submitFill('more carefully') // flawed 落档
 
-    // 模拟刷新：新引擎实例读同一 storage，重新进入档案再练一题
-    const engine2 = newEngine(storage)
+    // 模拟刷新：新引擎实例读同一 storage，重新进入档案再练一题（同题库；旧种子掩盖过库不匹配）
+    const engine2 = newEngine(storage, SOLO_BANK)
     engine2.openApp()
     engine2.selectProfile('p1')
     const rec = currentRecord(engine2.startPractice(), SOLO_BANK)
@@ -500,7 +508,9 @@ describe('展开重看与组推进（组末小结 / 再来一组）', () => {
 
     const vm = engine.nextQuestion()
     expect(vm.practice!.question).toBeNull()
-    expect(vm.practice!.summary).toEqual({ total: 2, clean: 1, flawed: 1, line: '共 2 题：一次过关 1 题、记错 1 题' })
+    expect(vm.practice!.summary).toMatchObject({ total: 2, clean: 1, flawed: 1, line: '共 2 题：一次过关 1 题、记错 1 题' })
+    expect(vm.practice!.summary!.title).toBe('这一组练完了') // 07 票：小结标题/附注入 vm（临时范围组会点名）
+    expect(vm.practice!.summary!.note).toContain('错题本')
     expect(vm.practice!.progressLabel).toBeNull()
 
     // 再来一组：重开新组回到第 1 题
@@ -517,7 +527,7 @@ describe('抽题不变量与作废', () => {
     return {
       questions: Array.from({ length: n }, (_, i) => ({ ...T1, id: `v${i + 1}`, pre: `S${i + 1} ` })),
       cheat: [],
-      scope: [],
+      scope: [{ g: '形容词', leaves: ['比较级'] }],
     }
   }
 

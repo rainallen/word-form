@@ -36,10 +36,11 @@
       <section class="view" id="view-practice" hidden>
         <div class="view-head">
           <div>
-            <h2>练习<span class="sub-tag">三步引导 · 每步拦截</span></h2>
+            <h2>练习<span class="sub-tag">三步引导 · 每步拦截 · 一轮制随机</span></h2>
             <p class="sub">判词性 → 选考点 → 填形式。题卡不显示考点与难度标签；每步选错立即拦截，判分与考试同口径。</p>
           </div>
         </div>
+        <div class="temp-banner" id="p-temp-banner" hidden></div>
         <div class="p-progress" id="p-progress"></div>
         <div id="p-body"></div>
       </section>
@@ -75,7 +76,34 @@
       <section class="view" id="view-settings" hidden>
         <div class="view-head">
           <h2>设置</h2>
-          <p class="sub">范围树与题数（骨架占位，07 票落地）；档案管理在下方。</p>
+          <p class="sub">范围树、题数与近期练习按档案保存，改动立即生效；档案管理在下方。</p>
+        </div>
+        <div class="card">
+          <h3>每次题数<span class="sub-tag">改动立即生效 · 下一组按新题数收尾</span></h3>
+          <div class="setting-row"><span class="set-k">一次练习题数</span>
+            <span class="seg" id="set-pcount"></span>
+            <span class="note" id="set-pcount-note"></span></div>
+          <div class="setting-row"><span class="set-k">一次测验题数</span>
+            <span class="seg" id="set-qcount"></span>
+            <span class="note" id="set-qcount-note"></span></div>
+        </div>
+        <div class="card">
+          <h3>近期练习<span class="sub-tag">只影响测验组卷</span></h3>
+          <div class="setting-row"><span class="set-k">按最近</span>
+            <input type="range" id="set-recent" aria-label="近期练习次数" />
+            <b id="set-recent-v"></b>
+            <span class="note">测验按这几组练习的考点频次加权组卷、并回避其中的原题；练习的一轮制抽题不受它影响</span></div>
+        </div>
+        <div class="card">
+          <h3>范围<span class="sub-tag">词性 → 考点 两层勾选 · 组头全选 · 默认全部</span></h3>
+          <div class="scope-summary" id="scope-summary"></div>
+          <div class="scope-empty" id="scope-empty" hidden></div>
+          <div id="scope-tree"></div>
+          <div class="setting-row" style="margin-top: 6px">
+            <button class="btn mini" id="scope-all">全选</button>
+            <button class="btn mini" id="scope-none">全不选</button>
+            <span class="note">改动立即生效：练习与测验都只在勾选的考点里出题；错题本「只练这个考点」的临时范围不受这里影响</span>
+          </div>
         </div>
         <div class="card">
           <h3>档案管理<span class="sub-tag">同一浏览器 · 无密码 · 删除需两次确认</span></h3>
