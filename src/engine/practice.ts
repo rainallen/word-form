@@ -44,6 +44,8 @@ export interface QuestionProgress {
   fills: FillAttempt[]
   lastFill: string
   expanded: Record<1 | 2 | 3, boolean>
+  /** 「标成分」开关（主动求助）：开启后题面句按成分着色（06 票） */
+  marked: boolean
 }
 
 export function freshProgress(pointOptions: readonly string[], rng: Rng): QuestionProgress {
@@ -57,6 +59,7 @@ export function freshProgress(pointOptions: readonly string[], rng: Rng): Questi
     fills: [],
     lastFill: '',
     expanded: { 1: false, 2: false, 3: false },
+    marked: false,
   }
 }
 
@@ -283,7 +286,16 @@ function explainVm(q: QuestionRecord, prog: QuestionProgress): ExplainVm {
       ? '最终填对 · 中途错因已记入错题本'
       : '本题记错 · 已进错题本与待重做队列'
   const causeLine = `词性判错 ×${prog.posWrongPicks.length} · 考点判错 ×${prog.pointWrongPicks.length} · 形式/拼写错 ×${prog.fills.length}`
-  return { outcome, banner, point: q.point, clues: q.clues, causeLine }
+  return {
+    outcome,
+    banner,
+    point: q.point,
+    modeTag: q.hard ? '图解档 · 成分分析' : '线索档 · 关键词线索',
+    clues: q.clues,
+    diagram: q.hard ? (q.diagram ?? null) : null,
+    cheatRefs: q.cheatRefs,
+    causeLine,
+  }
 }
 
 export function questionVm(session: PracticeSession): PracticeQuestionVm | null {
@@ -300,6 +312,9 @@ export function questionVm(session: PracticeSession): PracticeQuestionVm | null 
     resolved: prog.resolved,
     /** 解析后空格里展示的正确形式；作答期为 null（防泄底由类型形状保证） */
     answer: prog.resolved ? q.answer : null,
+    marked: prog.marked,
+    markLabel: prog.marked ? '收起成分' : '标成分',
+    parts: q.parts,
     intercepts: prog.posWrongPicks.length + prog.pointWrongPicks.length,
     railNote: `拦截 ${prog.posWrongPicks.length + prog.pointWrongPicks.length} 次 · 全链路对才算过关`,
     steps: [stepVm(1, q, prog), stepVm(2, q, prog), stepVm(3, q, prog)],

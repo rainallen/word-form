@@ -126,6 +126,16 @@ try {
   await check('题卡出现（三步引导）', await page.isVisible('#p-body .q-card'))
   await check('作答期不出现考点标签', !(await page.isVisible('#p-body .tag.kp')))
 
+  // 7.1 「标成分」开关（06 票）：即时切换着色句 / 图例，收起回到普通挖空句
+  await page.click('#p-mark')
+  await check(
+    '标成分后出着色句与成分图例',
+    (await page.isVisible('#p-body .sentence.parts')) && (await page.isVisible('#p-body .pc-legend')),
+  )
+  await check('标成分 toast 说明只标成分', await page.isVisible('#toast:has-text("只标成分")'))
+  await page.click('#p-mark')
+  await check('收起成分回到普通挖空句', !(await page.isVisible('#p-body .sentence.parts')))
+
   // 7.5 作答期打开浮层仍只有全表、无「本题相关」高亮（q6）
   await page.click('#btn-cheat-top')
   await check('作答期浮层仍无高亮行', (await page.locator('#cheat-modal tr.hl').count()) === 0)
@@ -133,11 +143,21 @@ try {
   await check('作答期 Esc 关闭浮层', !(await page.isVisible('#cheat-modal')))
 
   // 第 1 步：点词性 chip 直到推进（错选出拦截卡并禁用该 chip；对选收敛进第 2 步）
+  let sawIntercept = false
   for (let i = 0; i < 6 && !(await page.isVisible('#p-body .optlist')); i++) {
     await page.locator('#p-body .chip[data-pos]:not([disabled])').first().click()
+    if (await page.isVisible('#p-body .icpt')) sawIntercept = true
   }
   await check('第 1 步过后第 2 步考点选项出现', await page.isVisible('#p-body .optlist'))
   await check('已完成第 1 步收敛为一行小结', await page.isVisible('#p-body .step-line'))
+  // 拦截卡（06 票）：成分着色 + 查全表入口（首 chip 恰为正确项时本轮无拦截，跳过不断言）
+  if (sawIntercept) {
+    await check(
+      '拦截卡带成分着色句与查全表入口',
+      (await page.locator('#p-body .icpt .sentence.parts .pc').count()) > 0 &&
+        (await page.locator('#p-body .icpt [data-cheat]').count()) > 0,
+    )
+  }
 
   // 第 2 步：点考点选项直到填空出现
   for (let i = 0; i < 4 && !(await page.isVisible('#p-fill')); i++) {
@@ -154,6 +174,13 @@ try {
   await check('解析出现并点名考点（讲解时才留）', await page.isVisible('#p-body .tag.kp'))
   const blankText = (await page.textContent('#p-body .blank')) ?? ''
   await check('解析后空格展示正确形式', blankText.trim().length > 0)
+  // 解析组装（06 票）：档位标签 + 相关速查 mini（hl 行，答完即解锁）+ 打开速查表入口
+  await check('解析带档位标签（图解/线索档）', await page.isVisible('#p-body .explain .tag.neutral'))
+  await check('解析内嵌相关速查 mini 且引用行高亮', (await page.locator('#p-body .cheat-mini tr.hl').count()) > 0)
+  await page.click('#p-body .explain [data-cheat]')
+  await check('解析里的打开速查表按钮开全表浮层', await page.isVisible('#cheat-modal'))
+  await page.keyboard.press('Escape')
+  await check('Esc 关闭浮层回到解析', !(await page.isVisible('#cheat-modal')))
   await page.click('#p-next')
   await check('推进到下一题', await page.isVisible('#p-body .q-meta:has-text("第 2 题")'))
 
