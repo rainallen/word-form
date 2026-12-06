@@ -6,7 +6,7 @@
     <title>适当形式填空 · 步骤训练</title>
   </head>
   <body>
-    <!-- 顶栏：速查表按钮（测验锁定逻辑后续票接）+ 档案 chip 占位（点击回档案选择） -->
+    <!-- 顶栏：速查表按钮（测验锁定逻辑后续票接）+ 档案 chip（点击回档案选择） -->
     <header class="topbar">
       <div class="brand"><b>适当形式填空 · 步骤训练</b><span class="tag">天津中考</span></div>
       <nav class="tabs" id="tabs">
@@ -25,7 +25,7 @@
     </header>
 
     <main>
-      <!-- 以下视图均为骨架占位：内容与业务状态随后续票从引擎命令的返回渲染 -->
+      <!-- 以下视图除设置页档案管理外均为骨架占位：内容与业务状态随后续票从引擎命令的返回渲染 -->
       <section class="view" id="view-home" hidden>
         <div class="view-head">
           <h2>首页</h2>
@@ -71,21 +71,59 @@
       <section class="view" id="view-settings" hidden>
         <div class="view-head">
           <h2>设置</h2>
-          <p class="sub">范围树、题数、档案管理（骨架占位，03/07 票落地）。</p>
+          <p class="sub">范围树与题数（骨架占位，07 票落地）；档案管理在下方。</p>
+        </div>
+        <div class="card">
+          <h3>档案管理<span class="sub-tag">同一浏览器 · 无密码 · 删除需两次确认</span></h3>
+          <div id="profile-rows"></div>
+          <div class="setting-row">
+            <button class="btn" id="set-new-profile">＋ 新建档案</button>
+            <span class="note">切换档案：点右上角头像回到选择页 · 删除档案数据不可恢复</span>
+          </div>
         </div>
       </section>
     </main>
 
-    <footer>本地单机应用 · 数据按档案隔离存储于本浏览器（骨架）</footer>
+    <footer>本地单机应用 · 数据按档案隔离存储于本浏览器</footer>
 
-    <!-- 档案选择屏：整屏独立，body.picking 时隐藏顶栏/主区/页脚（03 票落地档案列表） -->
+    <!-- 档案选择屏：整屏独立，body.picking 时隐藏顶栏/主区/页脚；每次加载都从这里开始 -->
     <section class="view pick-wrap" id="view-pick">
-      <div class="pick-brand"><b>适当形式填空</b><span>谁在练习？</span></div>
-      <p class="sub">档案列表与新建入口在档案票（03）落地——本屏当前为骨架占位。</p>
-      <div class="pick-actions">
-        <button class="btn" data-view="view-home">以占位档案进入（仅骨架演示视图切换）</button>
+      <div class="pick-brand"><b>适当形式填空 · 步骤训练</b><span class="tag">天津中考</span></div>
+      <p class="pick-sub">选择你的档案进入——每个档案的错题本、练习与测验记录完全独立，无密码。点错了也没关系，回到这里重选即可；档案的新建、改名、删除在设置页。</p>
+      <div class="profile-grid" id="pick-grid"></div>
+      <p class="pick-empty" id="pick-empty" hidden></p>
+      <div class="pick-foot">
+        <button class="btn" id="pick-new">＋ 新建档案</button>
+        <span class="note">删除档案需要两次确认 · 数据存本机浏览器，按档案独立命名空间</span>
       </div>
     </section>
+
+    <!-- 通用确认框（二次删除等；内容与回调由壳填充） -->
+    <div class="modal-backdrop" id="confirm-modal" hidden>
+      <div class="modal confirm" role="dialog" aria-modal="true">
+        <b id="cf-title"></b>
+        <p id="cf-body"></p>
+        <div class="cf-row">
+          <button class="btn" id="cf-cancel">取消</button>
+          <button class="btn primary" id="cf-ok">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 档案编辑器：新建 / 改名共用（名字 + 5 色头像） -->
+    <div class="modal-backdrop" id="profile-modal" hidden>
+      <div class="modal confirm" role="dialog" aria-modal="true">
+        <b id="pm-title">新建档案</b>
+        <div class="pm-row"><span>名字</span><input type="text" id="pm-name" maxlength="8" placeholder="如：小林" /></div>
+        <div class="pm-row"><span>头像色</span><span class="pm-avs" id="pm-avs"></span></div>
+        <div class="cf-row">
+          <button class="btn" id="pm-cancel">取消</button>
+          <button class="btn primary" id="pm-ok">创建</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" hidden></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

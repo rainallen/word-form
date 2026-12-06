@@ -1,6 +1,6 @@
 import type { EngineDeps, StorageAdapter } from '../engine'
 
-/** 生产 storage 适配器：localStorage（档案命名空间键在持久化票落地） */
+/** 生产 storage 适配器：localStorage（键按档案命名空间，见 engine/persistence.ts） */
 const localStorageAdapter: StorageAdapter = {
   get: (key) => globalThis.localStorage.getItem(key),
   set: (key, value) => {
@@ -8,6 +8,15 @@ const localStorageAdapter: StorageAdapter = {
   },
   remove: (key) => {
     globalThis.localStorage.removeItem(key)
+  },
+  keys: () => {
+    const ls = globalThis.localStorage
+    const out: string[] = []
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i)
+      if (k !== null) out.push(k)
+    }
+    return out
   },
 }
 
