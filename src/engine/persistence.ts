@@ -57,9 +57,13 @@ export function keysWithPrefix(storage: StorageAdapter, prefix: string): string[
 }
 
 /**
- * 旧单档案版本的键：应用前缀下、除档案索引键以外的全部键
+ * 旧单档案版本的键：应用前缀下、除档案索引键以外的全部键，
+ * 但排除已带档案段的键（`wt.p<N>.*` 是本版命名空间，不是旧版数据——
+ * 索引缺失/损坏时误迁会造成 `wt.p1.p1.*` 双重嵌套并覆盖档案记录）。
  * （旧版本无档案概念，键形如 `wt.settings`；检测到即整段迁入第一个档案）
  */
 export function legacyKeys(storage: StorageAdapter): string[] {
-  return storage.keys().filter((k) => k.startsWith(`${APP_NS}.`) && k !== PROFILES_KEY)
+  return storage.keys().filter(
+    (k) => k.startsWith(`${APP_NS}.`) && k !== PROFILES_KEY && !/^wt\.p\d+\./.test(k),
+  )
 }

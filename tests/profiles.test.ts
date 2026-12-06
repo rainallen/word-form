@@ -242,4 +242,72 @@ describe('旧单档案版本键迁移', () => {
     newEngine(storage).openApp()
     expect(storage.keys()).toEqual([])
   })
+
+  it('索引缺失但存在档案命名空间孤儿键：不当作旧键迁移（不双重嵌套、不覆盖）', () => {
+    const storage = memoryStorage()
+    storage.set('wt.p3.profile', JSON.stringify({ schemaVersion: 1, data: { name: '小三', sub: '', av: 0 } }))
+    storage.set('wt.p3.settings', '{}')
+
+    const vm = newEngine(storage).openApp()
+
+    expect(vm.profiles).toEqual([]) // 孤儿不复活也不误迁
+    expect(storage.get('wt.p3.profile')).toContain('小三') // 原样未动
+    expect(storage.get('wt.p3.settings')).toBe('{}')
+    expect(storage.keys().some((k) => k.startsWith('wt.p1.'))).toBe(false)
+  })
+})
+
+describe('索引损坏（存在但读不出）', () => {
+  it('不触发迁移、不改写任何键', () => {
+    const storage = memoryStorage()
+    storage.set('wt.profiles', 'not-json{')
+    storage.set('wt.p7.profile', JSON.stringify({ schemaVersion: 1, data: { name: '小七', sub: '', av: 0 } }))
+    const before = storage.keys().sort()
+
+    const vm = newEngine(storage).openApp()
+
+    expect(vm.profiles).toEqual([])
+    expect(storage.keys().sort()).toEqual(before)
+  })
+
+  it('此后新建档案：id 跳过现存孤儿号，不覆盖其数据', () => {
+    const storage = memoryStorage()
+    storage.set('wt.profiles', 'not-json{')
+    storage.set('wt.p7.profile', JSON.stringify({ schemaVersion: 1, data: { name: '小七', sub: '', av: 0 } }))
+    const engine = newEngine(storage)
+    engine.openApp()
+
+    const vm = engine.createProfile({ name: '新建', av: 2 })
+
+    expect(vm.profiles.map((p) => p.id)).toEqual(['p8'])
+    expect(storage.get('wt.p7.profile')).toContain('小七')
+    expect(storage.get('wt.p8.profile')).toContain('新建')
+  })
+})
+
+describe('索引含读不出的档案记录', () => {
+  it('展示时跳过该档案，但不改写索引、不清其键（读不出 ≠ 永久除名）', () => {
+    const storage = memoryStorage()
+    const rawIndex = JSON.stringify({ schemaVersion: 1, data: { ids: ['p1', 'p2'], seq: 2 } })
+    storage.set('wt.profiles', rawIndex)
+    storage.set('wt.p1.profile', JSON.stringify({ schemaVersion: 1, data: { name: '小林', sub: '', av: 0 } }))
+    storage.set('wt.p2.profile', 'broken')
+
+    const vm = newEngine(storage).openApp()
+
+    expect(vm.profiles.map((p) => p.name)).toEqual(['小林'])
+    expect(storage.get('wt.profiles')).toBe(rawIndex) // 未被压实改写
+    expect(storage.get('wt.p2.profile')).toBe('broken')
+  })
+})
+
+describe('新建档案的默认头像色（引擎派生，壳不做计算）', () => {
+  it('suggestedAv = 现有档案数 % 5', () => {
+    const storage = memoryStorage()
+    const engine = newEngine(storage)
+    expect(engine.openApp().suggestedAv).toBe(0)
+    engine.createProfile({ name: '小林', av: 0 })
+    engine.createProfile({ name: '小芳', av: 1 })
+    expect(engine.openApp().suggestedAv).toBe(2)
+  })
 })

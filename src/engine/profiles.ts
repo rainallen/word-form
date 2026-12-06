@@ -3,7 +3,16 @@
  * 纯函数模块：一切经注入的 storage，不持有状态。
  */
 import type { ProfileRecord, StorageAdapter } from './types'
-import { APP_NS, PROFILES_KEY, legacyKeys, profileKey, profilePrefix, readDoc, writeDoc } from './persistence'
+import {
+  APP_NS,
+  PROFILES_KEY,
+  keysWithPrefix,
+  legacyKeys,
+  profileKey,
+  profilePrefix,
+  readDoc,
+  writeDoc,
+} from './persistence'
 
 /** 档案索引：全局键 `wt.profiles` 的载荷（ids 顺序即选择页顺序；seq 单调递增不复用） */
 export interface ProfileIndex {
@@ -51,10 +60,23 @@ export function allocateProfileId(index: ProfileIndex): { id: string; index: Pro
   return { id: `p${n}`, index: { ids: [...index.ids, `p${n}`], seq: n } }
 }
 
+/**
+ * 索引读不出（缺失或损坏）时的兜底空索引：seq 从现存档案命名空间键推断，
+ * 保证新档案 id 不与孤儿命名空间冲突。
+ */
+export function fallbackIndex(storage: StorageAdapter): ProfileIndex {
+  let max = 0
+  for (const key of keysWithPrefix(storage, `${APP_NS}.p`)) {
+    const n = Number(/^wt\.p(\d+)\./.exec(key)?.[1] ?? 0)
+    if (n > max) max = n
+  }
+  return { ids: [], seq: max }
+}
+
 /** 清除档案命名空间的全部键（档案记录 + 未来的练习/设置等一切数据） */
 export function removeProfileKeys(storage: StorageAdapter, profileId: string): void {
-  for (const key of storage.keys()) {
-    if (key.startsWith(profilePrefix(profileId))) storage.remove(key)
+  for (const key of keysWithPrefix(storage, profilePrefix(profileId))) {
+    storage.remove(key)
   }
 }
 

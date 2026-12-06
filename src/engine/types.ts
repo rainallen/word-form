@@ -60,6 +60,12 @@ export interface ProfileCardVm {
   av: number
 }
 
+/** 新建/改名编辑器的表单输入（名字 + 头像色；校验在引擎） */
+export interface ProfileInput {
+  name: string
+  av: number
+}
+
 /** 档案命令的返回视图模型：UI 壳所需的一切（导航意图与提示文案也在其中，壳不做派生计算） */
 export interface AppVm {
   /** 命令是否生效（false = 被引擎拒绝，状态未变，notice 说明原因） */
@@ -70,6 +76,8 @@ export interface AppVm {
   pickHint: string | null
   /** 当前档案（未进入任何档案时为 null） */
   current: ProfileCardVm | null
+  /** 新建档案编辑器预选的头像色（默认色规则在引擎，壳直接使用） */
+  suggestedAv: number
   /** 命令后的导航意图：'pick' 回选择页、'home' 进首页；null = 原地不动 */
   nav: 'pick' | 'home' | null
   /** 一次性提示（欢迎语 / 操作结果 / 拒绝原因）；null = 无 */
@@ -86,9 +94,9 @@ export interface Engine {
   /** 进入档案：设会话当前档案，返回欢迎语并导航到首页 */
   selectProfile(profileId: string): AppVm
   /** 新建档案（名字 + 5 色头像），持久化到自己的命名空间 */
-  createProfile(input: { name: string; av: number }): AppVm
+  createProfile(input: ProfileInput): AppVm
   /** 改名 / 换头像色 */
-  renameProfile(profileId: string, input: { name: string; av: number }): AppVm
+  renameProfile(profileId: string, input: ProfileInput): AppVm
   /** 删除档案：清掉其命名空间全部键；最后一个档案不可删 */
   deleteProfile(profileId: string): AppVm
 }

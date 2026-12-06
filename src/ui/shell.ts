@@ -3,13 +3,11 @@
  * 把界面事件转成引擎命令；不含任何业务规则（校验/拒绝原因/导航意图/提示文案都在引擎）。
  */
 import type { AppVm, Engine, ProfileCardVm } from '../engine'
+import { AVATAR_COLORS, NAME_MAX } from '../engine'
 
 /** 视图 id 沿用原型约定（view-pick/home/practice/…），档案选择屏为整屏独立态 */
 const VIEW_PICK = 'view-pick'
 const VIEW_HOME = 'view-home'
-
-/** 头像色 5 档（与引擎校验一致；索引即 av 值） */
-const AV_COLORS = 5
 
 function $<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -111,23 +109,26 @@ function openConfirm(opts: { title: string; body: string; ok: string; danger?: b
 /* ---- 档案编辑器（新建 / 改名共用） ---- */
 type ProfileFormMode = { mode: 'create' } | { mode: 'rename'; id: string }
 let pmMode: ProfileFormMode = { mode: 'create' }
-let pmAv = 0
+let editorAv = 0
+
+function nameInput(): HTMLInputElement {
+  return $('pm-name') as HTMLInputElement
+}
 
 function renderAvatarPicker(): void {
-  $('pm-avs').innerHTML = Array.from({ length: AV_COLORS }, (_, i) => `<button type="button" class="avpick av${i}${i === pmAv ? ' on' : ''}" data-i="${i}" aria-label="头像色${i + 1}"></button>`).join('')
+  $('pm-avs').innerHTML = Array.from({ length: AVATAR_COLORS }, (_, i) => `<button type="button" class="avpick av${i}${i === editorAv ? ' on' : ''}" data-i="${i}" aria-label="头像色${i + 1}"></button>`).join('')
 }
 
 function openProfileModal(mode: ProfileFormMode, vm: AppVm): void {
   pmMode = mode
   const existing = mode.mode === 'rename' ? vm.profiles.find((p) => p.id === mode.id) : undefined
-  pmAv = existing ? existing.av : vm.profiles.length % AV_COLORS
+  editorAv = existing ? existing.av : vm.suggestedAv // 默认色来自引擎，壳不派生
   $('pm-title').textContent = mode.mode === 'create' ? '新建档案（无密码）' : '给档案改名'
-  const nameInput = $('pm-name') as HTMLInputElement
-  nameInput.value = existing ? existing.name : ''
+  nameInput().value = existing ? existing.name : ''
   $('pm-ok').textContent = mode.mode === 'create' ? '创建' : '保存'
   renderAvatarPicker()
   $('profile-modal').hidden = false
-  nameInput.focus()
+  nameInput().focus()
 }
 
 /** 壳初始化：接好导航与档案流转，打开应用（每次加载都落到档案选择页） */
@@ -154,19 +155,19 @@ export function initShell(engine: Engine): void {
   $('pm-avs').addEventListener('click', (e) => {
     const swatch = (e.target as Element).closest<HTMLElement>('.avpick')
     if (!swatch) return
-    pmAv = Number(swatch.dataset.i)
+    editorAv = Number(swatch.dataset.i)
     renderAvatarPicker()
   })
   $('pm-cancel').addEventListener('click', () => {
     $('profile-modal').hidden = true
   })
-  const nameInput = () => $('pm-name') as HTMLInputElement
+  nameInput().maxLength = NAME_MAX // 名字上限单源于引擎
   $('pm-ok').addEventListener('click', () => {
     const name = nameInput().value
     const result =
       pmMode.mode === 'create'
-        ? engine.createProfile({ name, av: pmAv })
-        : engine.renameProfile(pmMode.id, { name, av: pmAv })
+        ? engine.createProfile({ name, av: editorAv })
+        : engine.renameProfile(pmMode.id, { name, av: editorAv })
     if (!result.ok) {
       toast(result.notice ?? '操作未生效') // 拒绝：编辑器留着改
       return
