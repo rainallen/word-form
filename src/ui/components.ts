@@ -16,14 +16,14 @@ function cheatRowHtml(row: [string, string], state?: 'hl' | 'dim'): string {
   return `<tr${cls}><td>${esc(row[0])}</td><td>${esc(row[1])}</td></tr>`
 }
 
+/** 一张速查表分组卡：组名条 + 行表格（全表与相关条目 mini 共用外壳） */
+function cheatCardHtml(g: CheatGroup, rowsHtml: string): string {
+  return `<div class="cheat-card"><div class="cheat-g">${esc(g.g)}</div><table class="cheat-t">${rowsHtml}</table></div>`
+}
+
 /** 全表浮层 / 方法页共用：按词性分组的完整速查表（绝无按题高亮——不接收任何题目信息） */
 export function cheatFullHtml(cheat: readonly CheatGroup[]): string {
-  return cheat
-    .map(
-      (g) => `<div class="cheat-card"><div class="cheat-g">${esc(g.g)}</div>
-<table class="cheat-t">${g.rows.map((r) => cheatRowHtml(r)).join('')}</table></div>`,
-    )
-    .join('')
+  return cheat.map((g) => cheatCardHtml(g, g.rows.map((r) => cheatRowHtml(r)).join(''))).join('')
 }
 
 /**
@@ -35,10 +35,7 @@ export function cheatMiniHtml(refs: readonly CheatRef[], cheat: readonly CheatGr
     .map((ref) => {
       const g = cheat.find((c) => c.g === ref.g)
       if (!g) return ''
-      const rows = g.rows
-        .map((r, i) => cheatRowHtml(r, ref.rows.includes(i) ? 'hl' : 'dim'))
-        .join('')
-      return `<div class="cheat-card"><div class="cheat-g">${esc(g.g)}</div><table class="cheat-t">${rows}</table></div>`
+      return cheatCardHtml(g, g.rows.map((r, i) => cheatRowHtml(r, ref.rows.includes(i) ? 'hl' : 'dim')).join(''))
     })
     .join('')
   return `<div class="cheat-mini"><div class="cheat-mini-head">相关速查 · <b>${esc(note)}</b></div><div class="cheat-mini-grid">${cards}</div></div>`
@@ -46,22 +43,13 @@ export function cheatMiniHtml(refs: readonly CheatRef[], cheat: readonly CheatGr
 
 /* ---- 成分着色（parts 数据 → 着色句 + 图例；06 拦截卡与「标成分」、15 方法页复用） ---- */
 
-/** 图例用成分角色名（谓语与系动词同色，合并为一档） */
-const PART_ROLE_NAMES: Readonly<Record<PartRole, string>> = {
-  subj: '主语',
-  pred: '谓语 / 系动词',
-  obj: '宾语',
-  attrib: '定语',
-  adv: '状语',
-}
-
-/** 角色 → 图例色卡类（与 .pc-* 着色同一套色；adv 为中性色 sn） */
-const PART_ROLE_SW: Readonly<Record<PartRole, string>> = {
-  subj: 's1',
-  pred: 's2',
-  obj: 's4',
-  attrib: 's5',
-  adv: 'sn',
+/** 图例用成分角色档：名称（谓语与系动词同色，合并为一档）+ 色卡类（与 .pc-* 同一套色；adv 中性色 sn） */
+const PART_ROLES: Readonly<Record<PartRole, { name: string; sw: string }>> = {
+  subj: { name: '主语', sw: 's1' },
+  pred: { name: '谓语 / 系动词', sw: 's2' },
+  obj: { name: '宾语', sw: 's4' },
+  attrib: { name: '定语', sw: 's5' },
+  adv: { name: '状语', sw: 'sn' },
 }
 
 /** 一段成分：着色块 + 成分下标；空格段（含前置残余文本）带空洞或讲解形态的正确形式 */
@@ -91,11 +79,12 @@ export function partsLegendHtml(parts: readonly SentencePart[]): string {
   const seen = new Set<string>()
   const items: string[] = []
   for (const p of parts) {
-    const key = 'blank' in p ? 'blank' : p.c
+    const blank = 'blank' in p
+    const key = blank ? 'blank' : p.c
     if (seen.has(key)) continue
     seen.add(key)
-    const name = 'blank' in p ? `空格 · ${p.label}` : PART_ROLE_NAMES[p.c]
-    const sw = key === 'blank' ? 's3' : PART_ROLE_SW[key]
+    const name = blank ? `空格 · ${p.label}` : PART_ROLES[p.c].name
+    const sw = blank ? 's3' : PART_ROLES[p.c].sw
     items.push(`<span><i class="sw ${sw}"></i>${esc(name)}</span>`)
   }
   return `<div class="pc-legend">${items.join('')}</div>`

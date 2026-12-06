@@ -43,8 +43,7 @@ describe('全表渲染（cheatFullHtml）', () => {
     const html = cheatFullHtml(FIX_CHEAT)
     expect(html).not.toContain('class="hl"')
     expect(html).not.toContain('class="dim"')
-    expect(html).not.toContain('hl ')
-    expect(html).not.toContain('dim')
+    expect(html).not.toMatch(/<tr class=/)
   })
 
   it('行内容按文本转义（线索里的 < 不进标签层）', () => {

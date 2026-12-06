@@ -400,7 +400,21 @@ export function initShell(engine: Engine): void {
     applyVm(engine.submitFill(fill.value))
   })
 
-  // 确认框按钮 / 弹层点击空白 / Esc 关闭
+  // 弹层通用关闭机制：点遮罩 / Esc（新弹层注册进 MODAL_IDS 即得两路关闭；
+  // 各弹层自己的 × / 取消 / 确定按钮在下方各自接）
+  const MODAL_IDS = ['confirm-modal', 'profile-modal', 'cheat-modal']
+  for (const id of MODAL_IDS) {
+    const backdrop = $(id)
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.hidden = true
+    })
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    for (const id of MODAL_IDS) $(id).hidden = true
+  })
+
+  // 确认框按钮
   $('cf-ok').addEventListener('click', () => {
     $('confirm-modal').hidden = true
     const fn = cfOnOk
@@ -409,12 +423,6 @@ export function initShell(engine: Engine): void {
   })
   $('cf-cancel').addEventListener('click', () => {
     $('confirm-modal').hidden = true
-  })
-  $('confirm-modal').addEventListener('click', (e) => {
-    if (e.target === $('confirm-modal')) $('confirm-modal').hidden = true
-  })
-  $('profile-modal').addEventListener('click', (e) => {
-    if (e.target === $('profile-modal')) $('profile-modal').hidden = true
   })
 
   // 速查表全表浮层（05 票）：内容与数据模块同源、只吃 CHEAT——不接收题目上下文，
@@ -426,15 +434,6 @@ export function initShell(engine: Engine): void {
   $('cheat-body').innerHTML = cheatFullHtml(CHEAT)
   $('btn-cheat-top').addEventListener('click', openCheat)
   $('cheat-close').addEventListener('click', () => {
-    $('cheat-modal').hidden = true
-  })
-  $('cheat-modal').addEventListener('click', (e) => {
-    if (e.target === $('cheat-modal')) $('cheat-modal').hidden = true
-  })
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return
-    $('confirm-modal').hidden = true
-    $('profile-modal').hidden = true
     $('cheat-modal').hidden = true
   })
 
