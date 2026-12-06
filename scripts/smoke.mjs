@@ -249,6 +249,26 @@ try {
   await check('交卷后计时冻结', (await page.textContent('#q-timer')) === frozen)
   await check('重新测验入口出现', await page.isVisible('#q-again'))
 
+  // 8.7 错题本（11 票）：判错的题自动入本——badge、双维度视图、当日不可重做、只练确认（机制面）
+  await page.click('[data-view="view-wrongbook"]')
+  check('错题本 tab badge 出现', await page.isVisible('#wb-badge'))
+  const queueRows = await page.locator('#wb-queue .queue-row').count()
+  check('badge 数与队列条目一致（同源）', Number((await page.textContent('#wb-badge')) ?? '') === queueRows)
+  check('队列条目不少于卷面错题数', queueRows >= quizN)
+  check('当日错题给隔天说明（不出重做按钮）', await page.isVisible('#wb-queue .wb-gate'))
+  check('队列行无重做按钮', (await page.locator('#wb-queue .wb-redo').count()) === 0)
+  check('按考点分组出现分组卡', (await page.locator('#wb-point .group').count()) > 0)
+  await page.click('#wb-toggle [data-wb="word"]')
+  check('切到按单词列表出表格', await page.isVisible('#wb-word .wb-table'))
+  check('分组视图随之隐藏', !(await page.isVisible('#wb-point .group')))
+  await page.click('#wb-toggle [data-wb="point"]')
+  check('切回按考点分组', await page.isVisible('#wb-point .group'))
+  await page.locator('#wb-point .only-this').first().click()
+  check('只练这个考点弹确认框', await page.isVisible('#confirm-modal'))
+  await page.click('#cf-ok')
+  check('确认后以临时范围进入练习（横幅出现）', await page.isVisible('#p-temp-banner'))
+  check('临时范围横幅点名仅本次生效', await page.isVisible('#p-temp-banner:has-text("仅本次")'))
+
   // 9. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })
   await check('重载仍从选择页开始', await page.isVisible('#view-pick'))

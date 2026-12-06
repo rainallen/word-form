@@ -462,7 +462,7 @@ describe('揭示与记档（错题本 / 待重做 / 错因四类按档案持久�
       schemaVersion: number
       data: {
         causes: Record<string, number>
-        wrongbook: Array<{ qid: string; times: number; causes: string[] }>
+        wrongbook: Array<{ qid: string; times: number; causes: string[]; lastWrong: string }>
         redo: Array<{ qid: string }>
       }
     }
@@ -491,7 +491,7 @@ describe('揭示与记档（错题本 / 待重做 / 错因四类按档案持久�
 
     const data = readRecords(storage)
     expect(data.causes).toEqual({ 词性判错: 0, 考点判错: 0, 形式错: 1, 拼写错: 0 })
-    expect(data.wrongbook).toEqual([{ qid: 't1', times: 1, lastAt: T0, causes: ['形式错'] }])
+    expect(data.wrongbook).toEqual([{ qid: 't1', times: 1, lastAt: T0, causes: ['形式错'], lastWrong: 'zzz' }])
     expect(data.redo).toEqual([{ qid: 't1', queuedAt: T0 }])
   })
 

@@ -70,9 +70,14 @@ export interface PracticeSession {
   prog: QuestionProgress | null
   clean: number
   flawed: number
-  /** 临时范围（错题本「只练这个考点」发起；null = 常规范围组） */
+  /** 临时范围（错题本「只练这个考点」发起；null = 非临时范围组） */
   tempPoint: string | null
-  /** 本轮进度快照（开组时算好）：池内此前已做数 / 池总数——临时范围组不显示，null */
+  /**
+   * 重做会话（错题本「重做」发起）：非 null 时本组由待重做队列驱动（不受设置范围影响）；
+   * 第 i 项 = 第 i 题结算的队列条目 qid（原题 id——即使实出的是变式题，移出/排最前都落在原题条目上）。
+   */
+  redoTargets: string[] | null
+  /** 本轮进度快照（开组时算好）：池内此前已做数 / 池总数——临时范围与重做组不显示，null */
   roundPrior: number | null
   roundTotal: number | null
 }
@@ -99,7 +104,7 @@ export function defaultFillWrong(point: string): { type: WrongType; rule: string
 
 /* ---- 错因记档与错题数据（按档案持久化；11 票在此之上长出重做语义） ---- */
 
-/** 错题本条目（双维度视图在 11 票；这里只落数据） */
+/** 错题本条目（双维度视图模型在 11 票；这里只落数据） */
 export interface WrongRecord {
   qid: string
   /** 累计记错次数 */
@@ -108,12 +113,24 @@ export interface WrongRecord {
   lastAt: number
   /** 最近一次记错的错因（可多条） */
   causes: WrongCause[]
+  /** 最近一次判错的错误形式（无判错提交——纯步骤错——为空串；展示用 '' → null 的换算在 vm） */
+  lastWrong: string
 }
 
-/** 待重做队列项（隔天可做/变式优先/再错排最前在 11 票） */
+/** 待重做队列项（隔天可做/变式优先/再错排最前：11 票 wrongbook.ts） */
 export interface RedoItem {
   qid: string
   queuedAt: number
+}
+
+/**
+ * 待重做入队 / 提前（队列唯一写路径，练习与测验共用）：
+ * 已在队列的题再错 → 提到**最前**并刷新入队时间（「隔天可重做」从再错当天重新起算）；
+ * 新错 → 排到队尾（先错先重做）。
+ */
+export function redoEnqueue(redo: RedoItem[], qid: string, now: number): RedoItem[] {
+  if (redo.some((r) => r.qid === qid)) return [{ qid, queuedAt: now }, ...redo.filter((r) => r.qid !== qid)]
+  return [...redo, { qid, queuedAt: now }]
 }
 
 /** 档案学习记录（wt.<id>.records 一份文档原子读写） */
@@ -147,7 +164,7 @@ export function saveRecords(storage: StorageAdapter, profileId: string, records:
 }
 
 /**
- * 一题 resolved 时落档（唯一写点，原子）：错因四类计数累计、错题本 upsert、待重做入队。
+ * 一题 resolved 时落档（唯一写点，原子）：错因四类计数累计、错题本 upsert（含最近错误形式）、待重做入队。
  * clean（一次过关）不产生任何记录；flawed/failed 记入错题本与队列。
  */
 export function commitResolution(
@@ -170,17 +187,17 @@ export function commitResolution(
     if (!causes.includes(f.type)) causes.push(f.type)
   }
   if (prog.revealed || prog.fills.length > 0 || prog.posWrongPicks.length > 0 || prog.pointWrongPicks.length > 0) {
+    const lastFill = prog.fills[prog.fills.length - 1]
     const existing = records.wrongbook.find((w) => w.qid === q.id)
     if (existing) {
       existing.times += 1
       existing.lastAt = now
       existing.causes = causes
+      existing.lastWrong = lastFill?.attempt ?? ''
     } else {
-      records.wrongbook.push({ qid: q.id, times: 1, lastAt: now, causes })
+      records.wrongbook.push({ qid: q.id, times: 1, lastAt: now, causes, lastWrong: lastFill?.attempt ?? '' })
     }
-    if (!records.redo.some((r) => r.qid === q.id)) {
-      records.redo.push({ qid: q.id, queuedAt: now })
-    }
+    records.redo = redoEnqueue(records.redo, q.id, now) // 再错提最前、新错排队尾（11 票重做语义）
   }
   return records
 }
@@ -339,22 +356,37 @@ export function sessionVm(session: PracticeSession | null): PracticeSessionVm | 
   const done = session.roundPrior !== null ? session.roundPrior + session.clean + session.flawed : null
   const modeNote = session.tempPoint
     ? '临时范围 · 仅本次生效'
-    : `本轮进度 ${done} / ${session.roundTotal} · 范围内随机、不重复（一轮制）`
+    : session.redoTargets
+      ? `重做 · 待重做队列 ${session.queue.length} 题 · 不受设置范围影响`
+      : `本轮进度 ${done} / ${session.roundTotal} · 范围内随机、不重复（一轮制）`
   const sessionNote = `${modeNote} · 一组 ${session.queue.length} 题 · 题卡不带考点标签`
   const question = questionVm(session)
   if (question) {
     return { question, summary: null, progressLabel: `第 ${question.no} / ${question.total} 题`, tempScope, sessionNote }
   }
-  const summary: PracticeSummaryVm = {
-    title: session.tempPoint ? '这组临时范围练习完成' : '这一组练完了',
-    total: session.queue.length,
-    clean: session.clean,
-    flawed: session.flawed,
-    line: `共 ${session.queue.length} 题：一次过关 ${session.clean} 题、记错 ${session.flawed} 题`,
-    note: session.tempPoint
-      ? '下一组自动从这个考点没做过的题里随机抽（临时范围不改动设置页的长期范围）；记错的题已进错题本与待重做队列（隔天可重做）。'
-      : '下一组自动从本轮没做过的题里随机抽，全部做完会自动重开一轮并重新洗牌；记错的题已进错题本与待重做队列（隔天可重做）。',
-  }
+  const counts = `共 ${session.queue.length} 题：一次过关 ${session.clean} 题、记错 ${session.flawed} 题`
+  const summary: PracticeSummaryVm = session.redoTargets
+    ? {
+        title: '这组重做完成',
+        total: session.queue.length,
+        clean: session.clean,
+        flawed: session.flawed,
+        line: `共 ${session.queue.length} 题：全链路对 ${session.clean} 题、再错 ${session.flawed} 题`,
+        note:
+          session.flawed > 0
+            ? '全链路对的题已移出待重做队列；再错的题回到队列最前，明天起可以再重做。重做只看待重做队列，不受设置范围影响。'
+            : '这组的错题已全部移出待重做队列——全链路对才算掌握。重做不受设置范围影响。',
+      }
+    : {
+        title: session.tempPoint ? '这组临时范围练习完成' : '这一组练完了',
+        total: session.queue.length,
+        clean: session.clean,
+        flawed: session.flawed,
+        line: counts,
+        note: session.tempPoint
+          ? '下一组自动从这个考点没做过的题里随机抽（临时范围不改动设置页的长期范围）；记错的题已进错题本与待重做队列（隔天可重做）。'
+          : '下一组自动从本轮没做过的题里随机抽，全部做完会自动重开一轮并重新洗牌；记错的题已进错题本与待重做队列（隔天可重做）。',
+      }
   return { question: null, summary, progressLabel: null, tempScope, sessionNote }
 }
 

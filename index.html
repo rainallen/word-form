@@ -13,7 +13,7 @@
         <button class="tab on" data-view="view-home">首页</button>
         <button class="tab" data-view="view-practice">练习</button>
         <button class="tab" data-view="view-quiz">测验</button>
-        <button class="tab" data-view="view-wrongbook">错题本</button>
+        <button class="tab" data-view="view-wrongbook">错题本<span class="badge" id="wb-badge" hidden></span></button>
         <button class="tab" data-view="view-report">学情报告</button>
         <button class="tab" data-view="view-method">方法</button>
         <button class="tab" data-view="view-settings">设置</button>
@@ -67,11 +67,22 @@
         </div>
       </section>
 
+      <!-- 错题本（11 票）：待重做队列 + 按考点/按单词双维度；「只练这个考点」确认后以临时范围开组 -->
       <section class="view" id="view-wrongbook" hidden>
         <div class="view-head">
-          <h2>错题本</h2>
-          <p class="sub">按考点/单词双维度组织（骨架占位，11 票落地）。</p>
+          <div>
+            <h2>错题本<span class="sub-tag">按考点 / 按单词 · 待重做队列</span></h2>
+            <p class="sub">每条错题按「单词 × 考点 × 错因」记录；错题自动进待重做队列，隔天可重做，重做全链路对才移出。</p>
+          </div>
         </div>
+        <div class="wb-head">
+          <span class="seg" id="wb-toggle">
+            <button type="button" class="seg-btn on" data-wb="point">按考点分组</button>
+            <button type="button" class="seg-btn" data-wb="word">按单词列表</button>
+          </span>
+          <span class="note">「只练这个考点」先确认、再以<b>临时范围</b>开一组练习——设置页的长期范围不动</span>
+        </div>
+        <div id="wb-body"></div>
       </section>
 
       <section class="view" id="view-report" hidden>
