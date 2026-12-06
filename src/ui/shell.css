@@ -122,6 +122,8 @@ body.picking .topbar, body.picking main, body.picking footer { display: none; }
   position: fixed; inset: 0; background: rgba(11, 11, 11, 0.35); z-index: 50;
   display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px;
 }
+/* 作者 display:flex 会压过 UA 的 [hidden]{display:none}，弹层显隐全靠这条 */
+.modal-backdrop[hidden] { display: none; }
 .modal {
   background: var(--card); border-radius: 12px; width: min(880px, 94vw);
   max-height: 84vh; overflow: auto; padding: 18px 22px; border: 1px solid var(--line);
