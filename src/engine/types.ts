@@ -190,23 +190,38 @@ export interface QuizQuestionVm {
   answer: string | null
 }
 
-/**
- * 交卷后每题的讲解视图（10 票）：full = 错题完整讲解（线索 → 考点 → 形式 → 图解 → 相关速查），
- * simple = 对题简版（考点 + 首条线索 + 相关速查）。行的讲解形态按对错固定，切换只动 expanded。
- */
-export interface QuizReviewDetailVm {
-  kind: 'full' | 'simple'
-  /** 讲解时才出现的考点标签 */
-  point: string
-  /** full = 全部判定线索；simple = 首条 */
-  clues: string[]
-  /** 仅 full：形式对比与错因点名（归因与练习判分同源 gradeFill） */
-  form: { raw: string; answer: string; wrongText: string } | null
-  /** 图解档难题的成分图解（仅 full；hard 题非 null，讲解形态） */
-  diagram: Diagram | null
-  /** 相关速查条目引用（交卷后按卷解锁的数据源；壳按数据模块 CHEAT 渲染 mini） */
-  cheatRefs: CheatRef[]
+/** 交卷后错题的错因点名：type = 短标签（复盘行头 chip 用）；text = 全文「类型 · 规则」（形式块用） */
+export interface QuizReviewWrongVm {
+  type: string
+  text: string
 }
+
+/**
+ * 交卷后每题的讲解视图（10 票）：full = 错题完整讲解（线索 → 考点 → 形式与错因 → 图解 → 相关速查），
+ * simple = 对题简版（考点 + 首条线索 + 相关速查）。判别联合保证两类形状互不兜底——
+ * 壳按 kind 取字段，不可能状态的默认值全在引擎侧。
+ */
+export type QuizReviewDetailVm =
+  | {
+      kind: 'full'
+      /** 讲解时才出现的考点标签 */
+      point: string
+      /** 全部判定线索 */
+      clues: string[]
+      /** 错因点名（归因与交卷判分同键：wrong 映射 → 测验语境默认 形式错） */
+      wrong: QuizReviewWrongVm
+      /** 图解档难题的成分图解（hard 题非 null，讲解形态） */
+      diagram: Diagram | null
+      /** 相关速查条目引用（交卷后按卷解锁的数据源；壳按数据模块 CHEAT 渲染 mini） */
+      cheatRefs: CheatRef[]
+    }
+  | {
+      kind: 'simple'
+      point: string
+      /** 首条判定线索 */
+      clue: string
+      cheatRefs: CheatRef[]
+    }
 
 /** 交卷后的复盘行视图（10 票：句子 + 作答 vs 正确 + 对错 + 讲解；错题排前） */
 export interface QuizReviewRowVm {
@@ -221,6 +236,8 @@ export interface QuizReviewRowVm {
   correct: boolean
   /** 对/错标记文案（引擎成文） */
   verdict: string
+  /** 错因短标签（仅错题行头 chip；对题为 null） */
+  errTag: string | null
   /** 行默认态：错题展开、对题收起（toggleReviewItem 切换） */
   expanded: boolean
   /** 行尾切换文案（'▴ 收起' / '▾ 展开' / '▾ 简版'）——引擎成文 */

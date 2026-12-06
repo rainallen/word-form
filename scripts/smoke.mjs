@@ -253,6 +253,7 @@ try {
   await check('复盘行默认全部展开（错题展开态）', (await page.locator('#q-body .rv-detail:not([hidden])').count()) === quizN)
   await check('复盘讲解带考点标签（讲解时才出现）', (await page.locator('#q-body .rv-detail .tag.kp').count()) === quizN)
   await check('复盘按题内嵌相关速查 mini', (await page.locator('#q-body .cheat-mini').count()) === quizN)
+  await check('错题行头带错因短标签', (await page.locator('#q-body .rrow .err-tag').count()) === quizN)
   const firstRow = page.locator('#q-body .rrow').first()
   await firstRow.click()
   await check('点复盘行收起该行讲解', (await page.locator('#q-body .rv-detail:not([hidden])').count()) === quizN - 1)
@@ -266,6 +267,10 @@ try {
   await page.click('#btn-cheat-top')
   await check('交卷后顶栏速查表可打开全表', await page.isVisible('#cheat-modal .cheat-g'))
   await page.keyboard.press('Escape')
+  await page.click('#q-tobook')
+  await check('「去看错题本」导航到错题本页', await page.isVisible('#view-wrongbook'))
+  await page.click('[data-view="view-quiz"]')
+  await check('回到测验页复盘仍在', (await page.locator('#q-body .rrow').count()) === quizN)
 
   // 9. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })

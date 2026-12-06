@@ -570,18 +570,24 @@ describe('完整讲解要素（错题 full：线索 → 考点 → 形式与错�
       const rec = recOf(bank, row.pre)
       const d = row.detail
       expect(d.kind).toBe('full')
+      if (d.kind !== 'full') throw new Error('错题行讲解必须是 full') // 联合类型收窄（供下方字段直取）
       expect(d.point).toBe('比较级') // 考点标签讲解时才出现
       expect(d.clues).toEqual(rec.clues) // 线索全量（非首条）
       expect(d.cheatRefs).toEqual(rec.cheatRefs)
-      expect(d.form).toMatchObject({ raw: row.raw, answer: 'more carefully' })
-      expect(d.form!.wrongText).toContain('形式错')
-      expect(d.form!.wrongText).toContain(row.raw === 'carefullier' ? 'RULE-A' : '比较级') // 映射命中 / 默认归因点名考点
+      // 形式对比取行上的 raw/answer；错因点名在 wrong.text（wrong 映射命中 / 测验语境默认归因）
+      expect(row.raw).toBeTruthy()
+      expect(row.answer).toBe('more carefully')
+      expect(d.wrong.text).toContain('形式错')
+      expect(d.wrong.text).toContain(row.raw === 'carefullier' ? 'RULE-A' : '比较级')
+      expect(d.wrong.text).not.toContain('第 2 步') // 测验无步骤无解析：不带练习语境（评审修复）
+      expect(d.wrong.text).not.toContain('解析')
+      expect(row.errTag).toBe(d.wrong.type) // 行头短标签与形式块同源
       expect(d.diagram ? rec.hard : !rec.hard).toBe(true) // 图解只在 hard 题
       if (rec.hard) expect(d.diagram).toMatchObject({ blank: 'more carefully', why: 'WHY-D' })
     }
   })
 
-  it('对题简版：考点 + 首条线索 + 相关速查；不带形式对比与图解（hard 题也一样）', () => {
+  it('对题简版：考点 + 首条线索 + 相关速查；不带错因与图解（hard 题也一样）', () => {
     const bank = teachBank()
     const { engine } = entered(bank)
     engine.startQuiz()
@@ -591,8 +597,9 @@ describe('完整讲解要素（错题 full：线索 → 考点 → 形式与错�
     expect(rows.every((r) => r.correct)).toBe(true)
     for (const row of rows) {
       const rec = recOf(bank, row.pre)
-      expect(row.detail).toMatchObject({ kind: 'simple', point: '比较级', form: null, diagram: null })
-      expect(row.detail.clues).toEqual([rec.clues[0]]) // 只取首条
+      expect(row.detail).toMatchObject({ kind: 'simple', point: '比较级' })
+      if (row.detail.kind === 'simple') expect(row.detail.clue).toBe(rec.clues[0]) // 只取首条
+      expect(row.errTag).toBeNull() // 对题行头无错因 chip
       expect(row.detail.cheatRefs).toEqual(rec.cheatRefs)
     }
   })

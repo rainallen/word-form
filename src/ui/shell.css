@@ -460,10 +460,12 @@ button.rrow:hover { background: var(--bg); }
 .wform { color: var(--sub); font-size: 12.5px; }
 .wform .no { color: var(--bad); text-decoration: line-through; }
 .wform .yes { color: var(--good); font-weight: 600; }
-.et {
+/* 错因标签（复盘行头短标签 + 形式块错因点名共用；规则文案是整句，允许换行） */
+.err-tag {
   font-size: 11.5px; border: 1px solid var(--line); border-radius: 6px;
-  padding: 0 6px; color: var(--sub); white-space: nowrap;
+  padding: 0 6px; color: var(--sub);
 }
+.rrow .err-tag { flex: none; }
 .tag.badtag {
   font-size: 11.5px; color: var(--bad); border: 1px solid #e8bcbc;
   background: var(--bad-soft); border-radius: 999px; padding: 0 8px; flex: none;

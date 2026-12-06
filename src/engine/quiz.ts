@@ -3,6 +3,7 @@
  * 会话是内存态（刷新即弃）；组卷本票为范围内考频配比（跟随近期练习的加权组卷在 09 票）。
  */
 import type { QuestionRecord } from '../data/types'
+import { canonicalForm } from './normalize'
 import { gradeFill, shuffle } from './practice'
 import type { ProfileRecords } from './practice'
 import type { Rng } from './types'
@@ -118,35 +119,45 @@ function quizResultVm(quiz: QuizSession): QuizResultVm {
     rows: order.map((i) => {
       const q = quiz.queue[i]!
       const ok = graded[i]!
+      const raw = quiz.answers[i] ?? ''
       const expanded = quiz.reviewOpen![i]!
+      const detail = reviewDetailVm(q, ok, raw)
       return {
         no: i + 1,
         pre: q.pre,
         post: q.post,
         given: q.given,
-        raw: quiz.answers[i] ?? '',
+        raw,
         answer: q.answer,
         correct: ok,
         verdict: ok ? '✓ 对' : '✗ 错',
+        errTag: detail.kind === 'full' ? detail.wrong.type : null,
         expanded,
         chevLabel: expanded ? '▴ 收起' : ok ? '▾ 简版' : '▾ 展开',
-        detail: reviewDetailVm(q, ok, quiz.answers[i] ?? ''),
+        detail,
       }
     }),
   }
 }
 
-/** 每题讲解：错题 full（全部要素），对题 simple（考点 + 首条线索）；归因与练习判分同源 */
+/** 测验默认错因文案：不带练习语境（不说「第 2 步 / 解析」——测验无步骤无解析），线索清单就在本行讲解里 */
+function quizDefaultRule(point: string): string {
+  return `对照考点「${point}」的变形规则没套对——线索清单就在上方，逐条核对`
+}
+
+/** 每题讲解：错题 full（全部要素），对题 simple（考点 + 首条线索） */
 function reviewDetailVm(q: QuestionRecord, correct: boolean, raw: string): QuizReviewDetailVm {
   if (correct) {
-    return { kind: 'simple', point: q.point, clues: q.clues.slice(0, 1), form: null, diagram: null, cheatRefs: q.cheatRefs }
+    return { kind: 'simple', point: q.point, clue: q.clues[0] ?? '', cheatRefs: q.cheatRefs }
   }
-  const g = gradeFill(q, raw) // 交卷判分同一口径的归因（wrong 映射 → 默认形式错）
+  // 错因归因与交卷判分同键（canonicalForm 单源）：wrong 映射命中 → 测验语境的默认 形式错
+  const mapped = q.wrong[canonicalForm(raw)]
+  const type = mapped?.type ?? '形式错'
   return {
     kind: 'full',
     point: q.point,
     clues: q.clues,
-    form: g.correct ? null : { raw, answer: q.answer, wrongText: `${g.attribution.type} · ${g.attribution.rule}` },
+    wrong: { type, text: `${type} · ${mapped?.rule ?? quizDefaultRule(q.point)}` },
     // 图解档 / 线索档与练习解析同判别式：仅 hard 题带图解
     diagram: q.hard ? q.diagram ?? null : null,
     cheatRefs: q.cheatRefs,

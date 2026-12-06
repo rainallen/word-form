@@ -9,7 +9,6 @@ import type {
   ProfileCardVm,
   QuizQuestionVm,
   QuizResultVm,
-  QuizReviewDetailVm,
   QuizSessionVm,
   StepVm,
 } from '../engine'
@@ -26,7 +25,18 @@ import {
   RECENT_MIN,
   formatDuration,
 } from '../engine'
-import { cheatFullHtml, cheatMiniHtml, diagramHtml, esc, givenHtml, partsLegendHtml, partsSentenceHtml } from './components'
+import {
+  cheatBtnHtml,
+  cheatFullHtml,
+  cheatMiniHtml,
+  cluesListHtml,
+  diagramHtml,
+  esc,
+  givenHtml,
+  partsLegendHtml,
+  partsSentenceHtml,
+  reviewDetailHtml,
+} from './components'
 
 /** 视图 id 沿用原型约定（view-pick/home/practice/…），档案选择屏为整屏独立态 */
 const VIEW_PICK = 'view-pick'
@@ -273,11 +283,11 @@ function explainHtml(q: PracticeQuestionVm): string {
       <span class="tag ${e.diagram ? 'hard' : 'neutral'}">${esc(e.modeTag)}</span>
       <span class="note">考点：做题时藏、讲解时留</span></div>
     ${e.diagram ? diagramHtml(e.diagram) : ''}
-    <ul class="clues">${e.clues.map((c, i) => `<li data-n="${i + 1}">${esc(c)}</li>`).join('')}</ul>
+    ${cluesListHtml(e.clues)}
     ${cheatMiniHtml(e.cheatRefs, CHEAT)}
     <div class="err-log">本次错因记录：<b>${esc(e.causeLine)}</b>（练习按步骤记错因；测验只记对错）</div>
     <div class="next-row"><button type="button" class="btn primary" id="p-next">${esc(q.nextLabel ?? '下一题')}</button>
-      <button type="button" class="btn" data-cheat>打开速查表（全表）</button></div>
+      ${cheatBtnHtml('打开速查表（全表）')}</div>
   </div>`
 }
 
@@ -393,25 +403,6 @@ function quizCardHtml(q: QuizQuestionVm): string {
   </article>`
 }
 
-/** 复盘行讲解（10 票）：错题 full（线索 → 考点 → 形式 → 图解 → 相关速查）/ 对题 simple（考点 + 首条线索） */
-function reviewDetailHtml(d: QuizReviewDetailVm, miniNote: string): string {
-  const mini = cheatMiniHtml(d.cheatRefs, CHEAT, miniNote)
-  if (d.kind === 'simple') {
-    return `<div class="rv-block"><span class="rv-k">考点</span><span><span class="tag kp">${esc(d.point)}</span></span></div>
-    <div class="rv-block"><span class="rv-k">线索</span><span class="rv-first">${esc(d.clues[0] ?? '')}</span></div>
-    ${mini}`
-  }
-  return `<div class="rv-block"><span class="rv-k">判定线索</span>
-    <ul class="clues">${d.clues.map((c, i) => `<li data-n="${i + 1}">${esc(c)}</li>`).join('')}</ul></div>
-  <div class="rv-block"><span class="rv-k">考点</span><span><span class="tag kp">${esc(d.point)}</span>
-    <span class="note">做题时藏、讲解时留</span></span></div>
-  <div class="rv-block"><span class="rv-k">形式</span><span class="rv-form">
-    <span class="wform"><span class="no">${esc(d.form?.raw ?? '')}</span> → <span class="yes">${esc(d.form?.answer ?? '')}</span></span>
-    <span class="et">${esc(d.form?.wrongText ?? '')}</span></span></div>
-  ${d.diagram ? diagramHtml(d.diagram) : ''}
-  ${mini}`
-}
-
 function quizResultHtml(r: QuizResultVm): string {
   const rows = r.rows
     .map(
@@ -421,9 +412,10 @@ function quizResultHtml(r: QuizResultVm): string {
         <span class="rq">${esc(row.pre)}<b class="${row.correct ? 'raw-ok' : 'raw-no'}">${esc(row.raw)}</b> (${esc(row.given)}) ${esc(row.post)}</span>
         <span class="ans">正确答案 <b>${esc(row.answer)}</b></span>
         <span class="tag ${row.correct ? 'oktag' : 'badtag'}">${esc(row.verdict)}</span>
+        ${row.errTag ? `<span class="err-tag">${esc(row.errTag)}</span>` : ''}
         <span class="chev">${esc(row.chevLabel)}</span>
       </button>
-      <div class="rv-detail" ${row.expanded ? '' : 'hidden'}>${reviewDetailHtml(row.detail, r.miniNote)}</div>
+      <div class="rv-detail" ${row.expanded ? '' : 'hidden'}>${reviewDetailHtml(row, CHEAT, r.miniNote)}</div>
     </div>`,
     )
     .join('')
@@ -432,7 +424,8 @@ function quizResultHtml(r: QuizResultVm): string {
     <p class="sub" style="margin:0 0 10px">${esc(r.note)}</p>
     ${rows}
     <div class="next-row"><button type="button" class="btn primary" id="q-again">重新测验</button>
-      <button type="button" class="btn" data-cheat>打开速查表（全表）</button></div>
+      <button type="button" class="btn" id="q-tobook">去看错题本</button>
+      ${cheatBtnHtml('打开速查表（交卷后解锁）')}</div>
   </div>`
 }
 
@@ -746,6 +739,10 @@ export function initShell(engine: Engine): void {
     const target = e.target as Element
     if (target.closest('#q-start') || target.closest('#q-again')) {
       applyVm(engine.startQuiz()) // 新卷的引擎起点即计时起点，壳不另设零点
+      return
+    }
+    if (target.closest('#q-tobook')) {
+      showView('view-wrongbook') // 纯导航：错题本内容 11 票落地，会话与复盘不丢
       return
     }
     if (target.closest('[data-cheat]')) {

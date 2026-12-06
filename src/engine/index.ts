@@ -74,6 +74,7 @@ export type {
   QuizResultVm,
   QuizReviewDetailVm,
   QuizReviewRowVm,
+  QuizReviewWrongVm,
   QuizSessionVm,
   QuizSheetCellVm,
 } from './types'
