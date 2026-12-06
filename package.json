@@ -8,9 +8,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:smoke": "node scripts/smoke.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "playwright-core": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vite-plugin-singlefile": "^2.3.4",

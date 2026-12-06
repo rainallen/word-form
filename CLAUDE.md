@@ -11,3 +11,7 @@ Issue 与 spec 以本地 markdown 文件存放在 `.scratch/<feature-slug>/`。�
 ### Domain docs
 
 Single-context：根目录 `GLOSSARY.md` + `docs/adr/`（由 /domain-modeling 懒创建，现在可以不存在）。见 `docs/agents/domain.md`。
+
+## Coding standards
+
+写码前、评审时读根目录 `CODING_STANDARDS.md`（分层、测试放置、术语纪律、壳机制）。

@@ -14,3 +14,4 @@
 ## Comments
 
 - 2026-12-06（agent，03 票线上问题回溯）：冒烟请加断言「**页面加载时全部弹层不可见**、且每次开/关弹层后真的关上」——03 票出现过 `.modal-backdrop { display:flex }` 压过 UA `[hidden]{display:none}` 导致弹窗常驻关不掉的 bug（引擎测试覆盖不到，修复在 1482397 后的 css 提交）；此后新增任何依赖 `hidden` 属性切换的元素，若带作者 `display` 规则，都要配 `[hidden]{display:none}` 兜底。
+- 2026-12-06（agent，提前落地）：上一条的**壳层最小冒烟**已提前实现为 `npm run test:smoke`（`scripts/smoke.mjs`：playwright-core 驱动系统 Edge/Chrome、对 dist 单文件产物断言 15 项——加载即选择页、全部弹层加载时不可见、建档→编辑器关闭、取消/Esc、进入→欢迎语、chip 回选择页、重载仍从选择页开始；已做阴性验证：摘掉 CSS 兜底即变红）。配方即 `npm run build && npm run test:smoke`。本票仍负责：把全流程（选档案 → 答一题含拦截 → 交卷出复盘）与断网双击终验加进同一脚本。
