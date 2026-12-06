@@ -4,7 +4,9 @@
  */
 import type { AppVm, Engine, PracticeQuestionVm, ProfileCardVm, StepVm } from '../engine'
 import type { Pos } from '../data'
+import { CHEAT } from '../data'
 import { AVATAR_COLORS, NAME_MAX } from '../engine'
+import { cheatFullHtml, esc } from './components'
 
 /** 视图 id 沿用原型约定（view-pick/home/practice/…），档案选择屏为整屏独立态 */
 const VIEW_PICK = 'view-pick'
@@ -16,10 +18,6 @@ function $<T extends HTMLElement>(id: string): T {
 
 function queryAll<T extends Element>(selector: string): T[] {
   return Array.from(document.querySelectorAll<T>(selector))
-}
-
-function esc(s: string): string {
-  return s.replace(/[&<"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '"': '&quot;' })[c]!)
 }
 
 /** 视图路由（原型 showView 语义）：切换唯一可见视图 */
@@ -418,10 +416,26 @@ export function initShell(engine: Engine): void {
   $('profile-modal').addEventListener('click', (e) => {
     if (e.target === $('profile-modal')) $('profile-modal').hidden = true
   })
+
+  // 速查表全表浮层（05 票）：内容与数据模块同源、只吃 CHEAT——不接收题目上下文，
+  // 「答题期间只有全表」由结构保证；提示行文案来自引擎 vm.cheatNote（作答态另有一句）
+  const openCheat = () => {
+    $('cheat-note').textContent = vm.cheatNote
+    $('cheat-modal').hidden = false
+  }
+  $('cheat-body').innerHTML = cheatFullHtml(CHEAT)
+  $('btn-cheat-top').addEventListener('click', openCheat)
+  $('cheat-close').addEventListener('click', () => {
+    $('cheat-modal').hidden = true
+  })
+  $('cheat-modal').addEventListener('click', (e) => {
+    if (e.target === $('cheat-modal')) $('cheat-modal').hidden = true
+  })
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return
     $('confirm-modal').hidden = true
     $('profile-modal').hidden = true
+    $('cheat-modal').hidden = true
   })
 
   // 应用每次加载都从档案选择页开始（spec：不自动进入上次档案）

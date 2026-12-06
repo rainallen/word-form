@@ -124,6 +124,7 @@ export function createEngine(deps: EngineDeps): Engine {
 
   function buildVm(opts: { ok: boolean; nav?: AppVm['nav']; notice?: string }): AppVm {
     const currentRecord = state.currentProfileId ? byId(state.currentProfileId) : undefined
+    const answering = session?.prog != null && !session.prog.resolved
     return {
       ok: opts.ok,
       profiles: state.profiles.map(cardOf),
@@ -134,6 +135,10 @@ export function createEngine(deps: EngineDeps): Engine {
       current: currentRecord ? cardOf(currentRecord) : null,
       suggestedAv: state.profiles.length % AVATAR_COLORS,
       practice: sessionVm(session),
+      // q6：答题期间速查表只有全表、绝无「本题相关」——浮层提示行说明这一点
+      cheatNote: answering
+        ? '答题期间打开的是全表，不做「本题相关」高亮——相关条目在做完该题后的解析里解锁'
+        : '按词性分组 · 与方法页同一份 · 做完的题在其解析里高亮相关条目',
       nav: opts.nav ?? null,
       notice: opts.notice ?? null,
     }

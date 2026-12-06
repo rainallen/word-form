@@ -114,6 +114,16 @@
       </div>
     </div>
 
+    <!-- 速查表全表浮层（05 票）：内容与数据模块同源（CHEAT 单一数据源）；
+         答题期间也只有全表、绝无「本题相关」高亮（q6：相关条目只属于已答完的题） -->
+    <div class="modal-backdrop" id="cheat-modal" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-label="线索速查表">
+        <div class="modal-head"><b>线索速查表</b><span class="note" id="cheat-note"></span>
+          <button class="x" id="cheat-close" aria-label="关闭">×</button></div>
+        <div class="cheat-grid" id="cheat-body"></div>
+      </div>
+    </div>
+
     <!-- 档案编辑器：新建 / 改名共用（名字 + 5 色头像） -->
     <div class="modal-backdrop" id="profile-modal" hidden>
       <div class="modal confirm" role="dialog" aria-modal="true">

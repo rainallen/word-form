@@ -170,6 +170,8 @@ export interface AppVm {
   suggestedAv: number
   /** 练习会话视图（无进行中的练习、或档案切换后为 null） */
   practice: PracticeSessionVm | null
+  /** 速查表浮层的提示行：作答期说明「只有全表、无本题相关」（q6），其余为通用说明 */
+  cheatNote: string
   /** 命令后的导航意图：'pick' 回选择页、'home' 进首页、'practice' 进练习页；null = 原地不动 */
   nav: 'pick' | 'home' | 'practice' | null
   /** 一次性提示（欢迎语 / 操作结果 / 拒绝原因）；null = 无 */

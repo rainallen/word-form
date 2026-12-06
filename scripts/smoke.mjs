@@ -105,14 +105,31 @@ try {
   await page.click('#chip')
   await check('chip 回到选择页', await page.isVisible('#view-pick'))
 
-  // 6. 练习三步闭环（04 票）：开始 → 判词性 → 选考点 → 判错 → 看解析 → 下一题
+  // 6. 速查表全表浮层（05 票）：顶栏打开 → 全表无按题高亮 → Esc / 点遮罩关闭
   await page.click('.profile-card') // 重新进入档案
   await page.waitForTimeout(200)
+  await page.click('#btn-cheat-top')
+  await check('顶栏速查表按钮打开浮层', await page.isVisible('#cheat-modal'))
+  await check('浮层为全表：速查分组卡出现', await page.isVisible('#cheat-modal .cheat-g:has-text("形容词")'))
+  await check('浮层无任何按题高亮行', (await page.locator('#cheat-modal tr.hl').count()) === 0)
+  await page.keyboard.press('Escape')
+  await check('Esc 关闭浮层', !(await page.isVisible('#cheat-modal')))
+  await page.click('#btn-cheat-top')
+  await page.click('#cheat-modal', { position: { x: 8, y: 8 } }) // 点在遮罩上（弹体居中，左上角是遮罩）
+  await check('点遮罩关闭浮层', !(await page.isVisible('#cheat-modal')))
+
+  // 7. 练习三步闭环（04 票）：开始 → 判词性 → 选考点 → 判错 → 看解析 → 下一题
   await page.click('[data-view="view-practice"]')
   await check('练习页显示开始入口', await page.isVisible('#p-start'))
   await page.click('#p-start')
   await check('题卡出现（三步引导）', await page.isVisible('#p-body .q-card'))
   await check('作答期不出现考点标签', !(await page.isVisible('#p-body .tag.kp')))
+
+  // 7.5 作答期打开浮层仍只有全表、无「本题相关」高亮（q6）
+  await page.click('#btn-cheat-top')
+  await check('作答期浮层仍无高亮行', (await page.locator('#cheat-modal tr.hl').count()) === 0)
+  await page.keyboard.press('Escape')
+  await check('作答期 Esc 关闭浮层', !(await page.isVisible('#cheat-modal')))
 
   // 第 1 步：点词性 chip 直到推进（错选出拦截卡并禁用该 chip；对选收敛进第 2 步）
   for (let i = 0; i < 6 && !(await page.isVisible('#p-body .optlist')); i++) {
@@ -139,7 +156,7 @@ try {
   await page.click('#p-next')
   await check('推进到下一题', await page.isVisible('#p-body .q-meta:has-text("第 2 题")'))
 
-  // 7. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
+  // 8. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })
   await check('重载仍从选择页开始', await page.isVisible('#view-pick'))
   await check('重载后档案仍在', await page.isVisible('.profile-card:has-text("小林")'))

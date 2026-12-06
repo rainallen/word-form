@@ -153,6 +153,80 @@ body.picking .topbar, body.picking main, body.picking footer { display: none; }
 .avpick { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
 .avpick.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--bg); }
 
+/* ---- 速查表（05 票：全表浮层 / 相关条目 mini 共用；组名与着色成分同一套色板） ---- */
+.modal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.modal-head b { font-size: 15.5px; }
+.modal-head .note { flex: 1; min-width: 180px; }
+.modal-head .x {
+  flex: none; border: 1px solid var(--line); background: var(--bg); border-radius: 8px;
+  width: 30px; height: 30px; font-size: 16px; line-height: 1; color: var(--sub);
+}
+.modal-head .x:hover { border-color: var(--sub); color: var(--ink); }
+.cheat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.cheat-card { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
+.cheat-g {
+  font-size: 13px; font-weight: 700; background: var(--brand-soft); color: var(--brand-deep);
+  padding: 6px 12px;
+}
+.cheat-t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cheat-t td { padding: 5px 12px; border-top: 1px dashed var(--line); line-height: 1.55; vertical-align: top; }
+.cheat-t td:first-child { color: var(--ink); width: 56%; }
+.cheat-t td:last-child { color: var(--ink2); }
+
+/* 相关条目 mini（q6：本题行 hl、同组其余行 dim；06 解析与 10 复盘内嵌） */
+.cheat-mini { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 10px 12px; }
+.cheat-mini-head { font-size: 12px; font-weight: 700; color: var(--ink2); margin-bottom: 8px; }
+.cheat-mini-head b { color: #8a6a00; }
+.cheat-mini-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.cheat-mini tr.hl td { background: #fff6dd; font-weight: 600; }
+.cheat-mini tr.dim { opacity: 0.4; }
+
+/* ---- 成分着色（05 票：parts → 着色句 + 图例；头像五色即成分五色） ---- */
+:root {
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --s3: #1baf7a;
+  --s4: #eda100;
+  --s5: #7a5ad6;
+}
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
+.sw.s1 { background: var(--s1); } .sw.s2 { background: var(--s2); } .sw.s3 { background: var(--s3); }
+.sw.s4 { background: var(--s4); } .sw.s5 { background: var(--s5); } .sw.sn { background: #c9c8c1; }
+
+.sentence.parts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; row-gap: 26px; }
+.pc { position: relative; border-radius: 4px; padding: 2px 9px; white-space: nowrap; }
+.pc i {
+  position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 3px);
+  font-style: normal; font-size: 11px; color: var(--ink2); white-space: nowrap; font-weight: 400;
+}
+.pc-subj { background: var(--s1); color: #fff; }
+.pc-pred { background: var(--s2); color: #fff; }
+.pc-obj { background: var(--s4); color: #fff; }
+.pc-attrib { background: var(--s5); color: #fff; }
+.pc-adv { background: #e9e8e2; color: var(--ink2); }
+.pc-blank { background: var(--good-soft); color: var(--good); border: 1.5px dashed var(--s3); font-weight: 700; padding: 2px 12px; }
+.pc-blank b { color: var(--good); }
+.pc-hole { display: inline-block; min-width: 72px; text-align: center; letter-spacing: 2px; }
+.pc-legend { margin-top: 24px; font-size: 12px; color: var(--ink2); display: flex; gap: 16px; flex-wrap: wrap; }
+.pc-legend span { display: flex; align-items: center; gap: 6px; }
+
+/* ---- 难题图解（05 票：主系表 / 主谓宾着色 + 一句判定依据；06 解析 / 10 复盘 / 15 方法页复用） ---- */
+.diagram { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-bottom: 10px; }
+.dg-title { font-size: 12px; font-weight: 700; color: var(--ink2); margin-bottom: 12px; }
+.dg-sentence { font-size: 18px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; row-gap: 24px; }
+.dg-sub { background: var(--s1); color: #fff; border-radius: 4px; padding: 2px 9px; position: relative; }
+.dg-link { background: var(--s2); color: #fff; border-radius: 4px; padding: 2px 9px; position: relative; }
+.dg-blank { background: var(--s3); color: #fff; border-radius: 4px; padding: 2px 12px; font-weight: 650; position: relative; }
+.dg-obj { background: var(--s4); color: #fff; border-radius: 4px; padding: 2px 9px; position: relative; }
+.dg-sub i, .dg-link i, .dg-blank i, .dg-obj i {
+  position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 3px);
+  font-style: normal; font-size: 11px; color: var(--ink2); white-space: nowrap; font-weight: 400;
+}
+.dg-legend { margin-top: 24px; font-size: 12px; color: var(--ink2); display: flex; gap: 16px; flex-wrap: wrap; }
+.dg-legend span { display: flex; align-items: center; gap: 6px; }
+.dg-why { margin-top: 9px; font-size: 13px; color: var(--ink); border-top: 1px dashed var(--line); padding-top: 9px; line-height: 1.7; }
+.dg-why b { color: var(--brand-deep); }
+
 /* ---- toast ---- */
 #toast {
   position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(16px);

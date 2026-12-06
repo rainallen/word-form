@@ -568,6 +568,34 @@ describe('抽题不变量与作废', () => {
   })
 })
 
+describe('速查表浮层提示（05 票：答题期间只有全表）', () => {
+  it('非作答态：提示为通用说明（按词性分组、与方法页同源）', () => {
+    const { engine } = entered()
+    const vm = engine.selectProfile('p1')
+    expect(vm.cheatNote).toContain('方法页')
+    expect(vm.cheatNote).not.toContain('答题期间')
+  })
+
+  it('作答期：提示说明只有全表、无「本题相关」高亮', () => {
+    const { engine } = entered(SOLO_BANK)
+    engine.startPractice()
+    const vm = engine.pickPos(wrongPosOf(T1)) // 停在第 1 步，仍在作答
+    expect(vm.cheatNote).toContain('全表')
+    expect(vm.cheatNote).toContain('答题期间')
+  })
+
+  it('题目 resolved 后回落为通用提示；下一题开题又回到作答期提示', () => {
+    const { engine } = entered(SOLO_BANK)
+    const rec = toStage3(engine)
+    engine.submitFill(rec.answer)
+    const resolved = engine.toggleStepDetail(1)
+    expect(resolved.cheatNote).not.toContain('答题期间')
+    engine.nextQuestion() // 单题库 → 组末小结，无进行中题目
+    const summary = engine.startPractice() // 再开一组，回到作答期
+    expect(summary.cheatNote).toContain('答题期间')
+  })
+})
+
 describe('考点显示序（开题洗牌，防「选第一个」猜对）', () => {
   it('选项恒为题库 pointOptions 的排列，且同题内跨命令稳定', () => {
     for (const seed of [3, 11, 88, 2027]) {
