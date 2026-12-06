@@ -260,3 +260,72 @@ describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
     expect(codes(report)).toContain('question/difficulty-invalid')
   })
 })
+
+describe('题库校验：bank 级内容断言（12 票）', () => {
+  it('题库不是 50 题 → bank/size（spec：题库 50 题的内容承诺）', () => {
+    const report = validateSabotaged((b) => {
+      b.questions.pop()
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('bank/size')
+  })
+
+  it('某叶子考点没有任何题目 → bank/coverage（27 叶全覆盖）', () => {
+    const report = validateSabotaged((b) => {
+      b.questions = b.questions.filter((q) => q.point !== '不可数名词')
+    })
+    expect(codes(report)).toContain('bank/coverage')
+  })
+
+  it('基础:中考 配比超出 3:7 容差 → bank/ratio', () => {
+    const report = validateSabotaged((b) => {
+      b.questions.forEach((q) => (q.difficulty = '中考'))
+    })
+    expect(codes(report)).toContain('bank/ratio')
+  })
+
+  it('icptWhy 说出词性结论 → question/icpt-conclusion（判定依据只说到成分位置为止）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'p1').icptWhy = '空格在系动词后面，要用形容词作表语。'
+    })
+    expect(codes(report)).toContain('question/icpt-conclusion')
+  })
+
+  it('icptWhy 不以问句收尾 → question/icpt-form（最后一跳留给学生）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'p2').icptWhy = '空格修饰动词 rained，充当状语。'
+    })
+    expect(codes(report)).toContain('question/icpt-form')
+  })
+
+  it('variantGroup 非正整数 → question/variant-group-invalid（同考点变式组号）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'p3').variantGroup = 0
+    })
+    expect(codes(report)).toContain('question/variant-group-invalid')
+  })
+
+  it('同一变式组混入不同考点 → question/variant-group-mismatch（变式组 = 同考点变式）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'q1').variantGroup = 2 // 组 2 是比较级组；q1 是单复数（规则）
+    })
+    expect(codes(report)).toContain('question/variant-group-mismatch')
+  })
+})
+
+// 直测数据承诺、而非只依赖上面的校验器断言：若 BANK_SIZE 误写成 49、或配比容差被放宽，
+// 守门用例与基线仍会全绿——这两条是内容承诺的独立锚点（02 票族只证明了守门存在）。
+describe('题库内容承诺（12 票：50 题 / 27 叶全覆盖 / 3:7 配比）', () => {
+  it('恰 50 题，基础 15 题、中考 35 题（3:7）', () => {
+    expect(SEED_BANK.questions.length).toBe(50)
+    const basics = SEED_BANK.questions.filter((q) => q.difficulty === '基础').length
+    expect(basics).toBe(15)
+  })
+
+  it('27 个叶子考点全部有题', () => {
+    const leaves = SEED_BANK.scope.flatMap((g) => g.leaves)
+    expect(leaves).toHaveLength(27)
+    const covered = new Set(SEED_BANK.questions.map((q) => q.point))
+    expect(leaves.filter((leaf) => !covered.has(leaf))).toEqual([])
+  })
+})

@@ -28,6 +28,17 @@ const SCOPE_SHAPE: Record<string, number> = {
   非谓语: 3,
 }
 
+/** bank 级内容承诺（spec 数据模型 / 12 票）：50 题、基础:中考 ≈ 3:7 */
+const BANK_SIZE = 50
+const RATIO_TARGET = 0.3 // 基础:中考 = 3:7
+const RATIO_TOLERANCE = 0.06 // 按占比给、不随题量缩放（50 题时相当于 ±3 题）
+
+/**
+ * icptWhy 词性结论越界检测：「填/用/选 + 六词性」直接说出了该填什么词性。
+ * 描述句中已有成分（系动词 / 谓语动词 / 数词 Two…）不算越界——它们说的是别的词。
+ */
+const ICPT_CONCLUSION_RE = /(填|用|选)(形容词|副词|名词|动词|代词|数词)/
+
 /**
  * 题库校验器（02 票）：后续扩题（12 号票）与一切抽题逻辑的守门员。
  * 校验范围树/速查表结构与逐题标注（point、pointOptions、wrong、cheatRefs、parts、
@@ -76,10 +87,50 @@ export function validateBank(bank: Bank): BankValidationReport {
 
   // ---- 逐题校验 ----
   const seenIds = new Set<string>()
+  const variantPoint = new Map<number, string>() // 变式组号 → 组内已见的考点
   for (const q of bank.questions) {
     if (seenIds.has(q.id)) push('question/dup-id', `题目 id 重复："${q.id}"`, q.id)
     seenIds.add(q.id)
     validateQuestion(q, { push, leafOwner, cheatGroupRows })
+    // 变式组（预留字段）：同组必须同考点——待重做的「变式优先」靠它换题不换考点
+    if (q.variantGroup !== undefined) {
+      if (!Number.isInteger(q.variantGroup) || q.variantGroup < 1) {
+        push(
+          'question/variant-group-invalid',
+          `variantGroup "${q.variantGroup}" 应为正整数（同考点变式组号）`,
+          q.id,
+        )
+      } else {
+        const known = variantPoint.get(q.variantGroup)
+        if (known === undefined) variantPoint.set(q.variantGroup, q.point)
+        else if (known !== q.point) {
+          push(
+            'question/variant-group-mismatch',
+            `变式组 ${q.variantGroup} 混入了不同考点："${known}" 与 "${q.point}"`,
+            q.id,
+          )
+        }
+      }
+    }
+  }
+
+  // ---- bank 级内容承诺（12 票）：规模、27 叶全覆盖、基础:中考 ≈ 3:7 ----
+  if (bank.questions.length !== BANK_SIZE) {
+    push('bank/size', `题库应为 ${BANK_SIZE} 题（spec 内容承诺），实际 ${bank.questions.length} 题`)
+  }
+  const covered = new Set(bank.questions.map((q) => q.point))
+  for (const [leaf, group] of leafOwner) {
+    if (!covered.has(leaf)) push('bank/coverage', `叶子考点 "${leaf}"（${group}组）没有任何题目覆盖`)
+  }
+  if (bank.questions.length > 0) {
+    const basics = bank.questions.filter((q) => q.difficulty === '基础').length
+    const ratio = basics / bank.questions.length
+    if (Math.abs(ratio - RATIO_TARGET) > RATIO_TOLERANCE) {
+      push(
+        'bank/ratio',
+        `基础:中考 配比应 ≈ 3:7（容差 ±${RATIO_TOLERANCE}），实际 基础 ${basics} / 共 ${bank.questions.length}`,
+      )
+    }
   }
 
   return { ok: issues.length === 0, issues }
@@ -201,5 +252,15 @@ function validateQuestion(q: QuestionRecord, ctx: QuestionCtx): void {
   // 难度仅两档（只进 基础:中考 ≈ 3:7 配比统计，任何界面不渲染）
   if (q.difficulty !== '基础' && q.difficulty !== '中考') {
     at('question/difficulty-invalid', `难度 "${q.difficulty}" 应为 基础 或 中考`)
+  }
+
+  // icptWhy 纪律（spec 故事 18）：判定依据只说到成分位置为止——
+  // 不得替学生说出"因此要填什么词性"，且以问句收尾把最后一跳留给他
+  //（先剥 HTML 标签再测，防止"用<b>形容词"这类标签隔断绕过正则）
+  if (ICPT_CONCLUSION_RE.test(q.icptWhy.replace(/<[^>]+>/g, ''))) {
+    at('question/icpt-conclusion', 'icptWhy 出现词性结论（"填/用/选 + 词性"）——判定依据只说到成分位置为止')
+  }
+  if (q.icptWhy && !q.icptWhy.endsWith('？')) {
+    at('question/icpt-form', 'icptWhy 应以问句收尾（把"该填什么词性"这一跳留给学生自己走）')
   }
 }
