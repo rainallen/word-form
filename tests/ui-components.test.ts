@@ -3,6 +3,7 @@ import {
   cheatFullHtml,
   cheatMiniHtml,
   diagramHtml,
+  givenHtml,
   partsLegendHtml,
   partsSentenceHtml,
 } from '../src/ui/components'
@@ -142,6 +143,11 @@ describe('成分着色句（partsSentenceHtml）', () => {
   it('所给词随句尾给出（given 选项）', () => {
     const html = partsSentenceHtml(FIX_PARTS, { given: 'sweet' })
     expect(html).toContain('<span class="given">所给词 sweet（原形）</span>')
+  })
+
+  it('所给词胶囊独立导出（普通挖空句面与着色句共用的同一标记，06 票收拢）', () => {
+    expect(givenHtml('sweet')).toBe('<span class="given">所给词 sweet（原形）</span>')
+    expect(givenHtml('a & b')).toBe('<span class="given">所给词 a &amp; b（原形）</span>')
   })
 
   it('成分文本转义', () => {

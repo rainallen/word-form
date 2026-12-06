@@ -15,7 +15,7 @@ import {
   RECENT_MAX,
   RECENT_MIN,
 } from '../engine'
-import { cheatFullHtml, cheatMiniHtml, diagramHtml, esc, partsLegendHtml, partsSentenceHtml } from './components'
+import { cheatFullHtml, cheatMiniHtml, diagramHtml, esc, givenHtml, partsLegendHtml, partsSentenceHtml } from './components'
 
 /** 视图 id 沿用原型约定（view-pick/home/practice/…），档案选择屏为整屏独立态 */
 const VIEW_PICK = 'view-pick'
@@ -160,6 +160,9 @@ function renderSettings(vm: AppVm): void {
 
 const VIEW_PRACTICE = 'view-practice'
 
+/** 上一帧拦截计数（纯视图机械态）：拦截卡只在「错选刚发生」时滚动进视野 */
+let lastIntercepts = 0
+
 /** 拦截卡 / 标成分共用的题面上下文（着色数据全部来自 vm，壳不做派生计算） */
 interface SentenceCtx {
   parts: SentencePart[]
@@ -251,7 +254,7 @@ function explainHtml(q: PracticeQuestionVm): string {
   return `<div class="banner ${bannerCls}">${esc(e.banner)}</div>
   <div class="explain">
     <div class="explain-head"><b>解析</b><span class="tag kp">${esc(e.point)}</span>
-      <span class="tag neutral">${esc(e.modeTag)}</span>
+      <span class="tag ${e.diagram ? 'hard' : 'neutral'}">${esc(e.modeTag)}</span>
       <span class="note">考点：做题时藏、讲解时留</span></div>
     ${e.diagram ? diagramHtml(e.diagram) : ''}
     <ul class="clues">${e.clues.map((c, i) => `<li data-n="${i + 1}">${esc(c)}</li>`).join('')}</ul>
@@ -267,7 +270,7 @@ function questionHtml(q: PracticeQuestionVm): string {
   // 句面两形态：普通挖空句 / 「标成分」开启的着色句（resolved 后着色句空格填正确形式）
   const sentence = q.marked
     ? `${partsSentenceHtml(q.parts, { answer: q.answer, given: q.given })}${partsLegendHtml(q.parts)}`
-    : `<div class="sentence">${esc(q.pre)}<span class="blank">${q.answer ? esc(q.answer) : '&nbsp;'}</span>${esc(q.post)}<span class="given">所给词 ${esc(q.given)}（原形）</span></div>`
+    : `<div class="sentence">${esc(q.pre)}<span class="blank">${q.answer ? esc(q.answer) : '&nbsp;'}</span>${esc(q.post)}${givenHtml(q.given)}</div>`
   const rail = q.steps
     .map((s) =>
       s.state === 'done'
@@ -324,11 +327,14 @@ function renderPractice(vm: AppVm): void {
   const q = p.question!
   progress.innerHTML = `${esc(p.progressLabel ?? '')}<span class="note">${esc(p.sessionNote)}</span>`
   body.innerHTML = questionHtml(q)
+  // 拦截卡只在计数增长（错选刚发生）时滚动进视野——开着拦截卡切换标成分不跳视口
+  const interceptJumped = q.intercepts > lastIntercepts && !q.resolved
+  lastIntercepts = q.intercepts
   // 第 3 步作答中：焦点落在填空输入；拦截卡出现：滚到着色图；解析出现：滚动到结果区
   if (!q.resolved && q.stage === 3) {
     const fill = document.getElementById('p-fill') as HTMLInputElement | null
     fill?.focus()
-  } else if (!q.resolved && q.stage === 1) {
+  } else if (interceptJumped && q.stage === 1) {
     document.querySelector('#p-body .icpt')?.scrollIntoView({ block: 'nearest' })
   } else if (q.resolved) {
     document.querySelector('#p-body .banner')?.scrollIntoView({ block: 'nearest' })

@@ -277,6 +277,7 @@ body.picking .topbar, body.picking main, body.picking footer { display: none; }
 .q-meta .idx { font-weight: 600; font-size: 13.5px; color: var(--ink2); }
 .tag.neutral { font-size: 11.5px; color: var(--sub); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
 .tag.kp { font-size: 11.5px; color: var(--brand-deep); border: 1px solid #bcd4f2; background: var(--brand-soft); border-radius: 999px; padding: 0 8px; }
+.tag.hard { font-size: 11.5px; color: #8a3d00; border: 1px solid #e5c49a; background: #fdf4ea; border-radius: 999px; padding: 0 8px; }
 
 .sentence { font-size: 17.5px; line-height: 2; }
 .blank {

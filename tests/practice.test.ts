@@ -63,6 +63,7 @@ const T2: QuestionRecord = {
     why: 'DIAGRAM-WHY：one of the best 后接复数名词。',
   },
   hard: true,
+  difficulty: '中考', // 图解档难题对齐真实题库档位语义（hard 一律中考）
 }
 
 // 范围树覆盖两题考点（07 票起抽题按范围过滤；组结构与真实 SCOPE 一致性由题库校验器把守）
