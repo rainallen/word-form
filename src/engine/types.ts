@@ -2,7 +2,7 @@
  * 领域引擎的唯一接缝（spec：架构与技术栈）。
  * 引擎零 DOM 依赖；一切外部能力在构造时注入，测试传内存 storage / 固定 clock / 种子 rng。
  */
-import type { Bank, Pos, WrongType } from '../data/types'
+import type { Bank, CheatRef, Diagram, Pos, SentencePart, WrongType } from '../data/types'
 import type { BankValidationReport } from './validate'
 
 /** storage 适配器：按键读写（生产 = localStorage，测试 = 内存 map）；keys() 供旧键迁移与档案删除枚举命名空间 */
@@ -107,7 +107,13 @@ export interface ExplainVm {
   banner: string
   /** 讲解时才出现的考点标签 */
   point: string
+  /** 档位标签文案（'图解档 · 成分分析' / '线索档 · 关键词线索'）——不出现「难度」字样 */
+  modeTag: string
   clues: string[]
+  /** 图解档难题的成分图解（hard 题非 null，讲解形态：空格处是正确形式）；简单题为 null */
+  diagram: Diagram | null
+  /** 相关速查条目引用（答完即解锁的数据源；壳按数据模块 CHEAT 渲染 mini） */
+  cheatRefs: CheatRef[]
   /** 本题错因记录行文案（四类计数） */
   causeLine: string
 }
@@ -126,6 +132,12 @@ export interface PracticeQuestionVm {
   resolved: boolean
   /** 解析后在空格里展示的正确形式；作答期为 null（防泄底由类型形状保证） */
   answer: string | null
+  /** 「标成分」开关态（主动求助：只标成分，不含词性/考点/答案） */
+  marked: boolean
+  /** 开关按钮文案（'标成分' / '收起成分'）——随状态变化的文案出自引擎 */
+  markLabel: string
+  /** 成分数组（标成分句面与拦截卡着色的数据源；只含成分标注，不含词性/考点/答案） */
+  parts: SentencePart[]
   /** 拦截计数（第 1/2 步错选次数） */
   intercepts: number
   /** 步骤栏尾注（如「拦截 2 次 · 全链路对才算过关」） */
@@ -248,6 +260,8 @@ export interface Engine {
   /* ---- 练习（04 票状态机；07 票起抽题走范围 + 一轮制，tempPoint 为临时范围） ---- */
   /** 开一组练习：范围内一轮制抽题；传 tempPoint 则以临时范围开组（不改长期范围） */
   startPractice(tempPoint?: string): AppVm
+  /** 「标成分」开关（主动求助）：题面句按成分着色，只标成分、不含词性/考点/答案 */
+  toggleMark(): AppVm
   /** 第 1 步选词性：错选记拦截（文字版判定依据），对则进第 2 步 */
   pickPos(pos: Pos): AppVm
   /** 第 2 步选考点：错选出文字线索，对则进第 3 步 */

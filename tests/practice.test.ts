@@ -30,7 +30,7 @@ const T1: QuestionRecord = {
     'more carefulli': { type: '拼写错', rule: 'RULE-SPELL' },
   },
   clues: ['CLUE-1', 'CLUE-2'],
-  cheatRefs: [],
+  cheatRefs: [{ g: '副词', rows: [0] }],
   parts: [
     { t: 'Lucy', c: 'subj', label: '主语' },
     { t: 'draws', c: 'pred', label: '谓语' },
@@ -41,7 +41,7 @@ const T1: QuestionRecord = {
   difficulty: '基础',
 }
 
-/** 手工题二：与 T1 不同考点/词性，供组题推进与小结断言 */
+/** 手工题二：与 T1 不同考点/词性，供组题推进与小结断言；图解档难题（解析默认带成分图解） */
 const T2: QuestionRecord = {
   ...T1,
   id: 't2',
@@ -53,6 +53,16 @@ const T2: QuestionRecord = {
   pointOptions: ['单复数（规则）', '不可数名词', '比较级', '最高级'],
   answer: 'students',
   wrong: {},
+  clues: ['CLUE-2-1'],
+  cheatRefs: [{ g: '名词', rows: [0] }],
+  diagram: {
+    subj: 'Lucy',
+    link: 'is',
+    blank: 'students',
+    blankLabel: '表语（名词复数）',
+    why: 'DIAGRAM-WHY：one of the best 后接复数名词。',
+  },
+  hard: true,
 }
 
 // 范围树覆盖两题考点（07 票起抽题按范围过滤；组结构与真实 SCOPE 一致性由题库校验器把守）
@@ -67,6 +77,9 @@ const TEST_BANK: Bank = {
 
 /** 单题库：判分与状态机分支测试用（当前题恒为 T1，消除随机顺序） */
 const SOLO_BANK: Bank = { ...TEST_BANK, questions: [T1] }
+
+/** 单题库（图解档难题）：解析组装的 hard 分支测试用（当前题恒为 T2） */
+const SOLO_HARD_BANK: Bank = { ...TEST_BANK, questions: [T2] }
 
 function newEngine(storage: MemoryStorage, bank: Bank = TEST_BANK): Engine {
   return createEngine({ storage, clock: fixedClock(T0), rng: seededRng(20261206), bank })
@@ -111,14 +124,18 @@ describe('开始练习（startPractice）', () => {
     expect([T1.pre, T2.pre]).toContain(q!.pre)
     expect(q!.given).toBe(q!.pre === T1.pre ? T1.given : T2.given)
     expect(q!.resolved).toBe(false)
-    // 做题界面不泄底：作答期题面 VM 没有考点/答案/难度字段（讲解时才出现）
+    // 做题界面不泄底：作答期题面 VM 没有考点/答案/难度字段（讲解时才出现）；
+    // markLabel/marked/parts 是「标成分」求助的数据（06 票）——只含成分标注，不含词性/考点/答案
     expect(Object.keys(q!).sort()).toEqual([
       'answer',
       'explain',
       'given',
       'intercepts',
+      'markLabel',
+      'marked',
       'nextLabel',
       'no',
+      'parts',
       'post',
       'pre',
       'railNote',
@@ -251,6 +268,91 @@ describe('第 2 步 · 选考点', () => {
   })
 })
 
+describe('「标成分」开关（toggleMark · 主动求助，只标成分）', () => {
+  it('无进行中的题目（未开组）时拒绝', () => {
+    const { engine } = entered()
+    expect(engine.toggleMark().ok).toBe(false)
+  })
+
+  it('开题默认关闭；开启后开关态与按钮文案切换、题面携带成分数组，并提示只标成分', () => {
+    const { engine } = entered(SOLO_BANK)
+    const q0 = engine.startPractice().practice!.question!
+    expect(q0.marked).toBe(false)
+    expect(q0.markLabel).toBe('标成分')
+
+    const vm = engine.toggleMark()
+    expect(vm.ok).toBe(true)
+    expect(vm.notice).toContain('只标成分')
+    const q = vm.practice!.question!
+    expect(q.marked).toBe(true)
+    expect(q.markLabel).toBe('收起成分')
+    // 着色数据源：成分数组与题库一致（透传，壳零派生计算）
+    expect(q.parts).toEqual(T1.parts)
+  })
+
+  it('再点关闭：开关态与文案回到初始；不动作答步与拦截计数', () => {
+    const { engine } = entered(SOLO_BANK)
+    engine.startPractice()
+    engine.toggleMark()
+    const vm = engine.toggleMark()
+    expect(vm.ok).toBe(true)
+    expect(vm.notice).toBeNull()
+    const q = vm.practice!.question!
+    expect(q.marked).toBe(false)
+    expect(q.markLabel).toBe('标成分')
+    expect(q.stage).toBe(1)
+    expect(q.intercepts).toBe(0)
+  })
+
+  it('标注不泄底：开启标成分的作答期，答案与解析仍缺席（空格留洞由壳出图）', () => {
+    const { engine } = entered(SOLO_BANK)
+    engine.startPractice()
+    const vm = engine.toggleMark()
+    const q = vm.practice!.question!
+    expect(q.answer).toBeNull()
+    expect(q.explain).toBeNull()
+  })
+
+  it('resolved 后仍可切换（讲解形态的着色句由壳按 vm.answer 出图）', () => {
+    const { engine } = entered(SOLO_BANK)
+    const rec = toStage3(engine)
+    engine.submitFill(rec.answer)
+    const vm = engine.toggleMark()
+    expect(vm.ok).toBe(true)
+    expect(vm.practice!.question!.marked).toBe(true)
+  })
+})
+
+describe('词性拦截卡完整形态（06 票：着色图 + 判定依据；记档在先）', () => {
+  it('错选的同一条命令里：拦截计数已 +1、拦截视图带判定依据与最近错选、题面携带着色所需数据', () => {
+    const { engine } = entered(SOLO_BANK)
+    engine.startPractice()
+    const wrong = wrongPosOf(T1)
+
+    const vm = engine.pickPos(wrong)
+    const q = vm.practice!.question!
+    // 记档在先：出拦截卡的这条命令里计数照增（乱选骗提示占不到便宜）
+    expect(q.intercepts).toBe(1)
+    expect(q.steps[0].intercept).toEqual({ wrongPick: wrong, why: T1.icptWhy })
+    // 拦截卡自动成分着色的数据源：成分数组与所给词（空格留洞，不含答案）
+    expect(q.parts).toEqual(T1.parts)
+    expect(q.given).toBe(T1.given)
+    expect(q.answer).toBeNull()
+  })
+
+  it('连续乱选：每次错选拦截计数照增、拦截视图点名最近一次错选', () => {
+    const { engine } = entered(SOLO_BANK)
+    engine.startPractice()
+    const wrongs = (['名词', '动词', '形容词', '副词', '代词', '数词'] as const).filter((p) => p !== T1.pos)
+    engine.pickPos(wrongs[0])
+    const vm = engine.pickPos(wrongs[1])
+    const q = vm.practice!.question!
+    expect(q.intercepts).toBe(2)
+    expect(q.steps[0].intercept!.wrongPick).toBe(wrongs[1])
+    expect(q.steps[0].intercept!.why).toBe(T1.icptWhy) // 判定依据不随错选变化（逐题书写，非逐错选）
+  })
+})
+
 describe('状态机守卫（非法命令不改状态）', () => {
   it('不在对应步骤的作答命令被拒绝：第 1 步时选考点/提交填空、第 2 步时判词性', () => {
     const { engine } = entered()
@@ -301,7 +403,10 @@ describe('第 3 步 · 填形式与判分（与考试同口径）', () => {
       outcome: 'clean',
       banner: '一次过关 · 全链路正确，无拦截',
       point: rec.point,
+      modeTag: '线索档 · 关键词线索',
       clues: rec.clues,
+      diagram: null,
+      cheatRefs: rec.cheatRefs,
       causeLine: '词性判错 ×0 · 考点判错 ×0 · 形式/拼写错 ×0',
     })
     expect(q.steps[2].summary).toEqual({ ok: true, text: '形式：more carefully' })
@@ -575,6 +680,40 @@ describe('抽题不变量与作废', () => {
     const vm = engine.selectProfile('p1')
     expect(vm.practice).toBeNull()
     expect(engine.pickPos(rec.pos).ok).toBe(false) // 会话已弃，作答命令一律拒绝
+  })
+})
+
+describe('解析组装（06 票：考点讲解时才点名 + 图解/线索分档 + 相关速查内嵌）', () => {
+  it('resolved 前：解析缺席、速查浮层提示仍是全表口径（任何界面查不到本题考点）', () => {
+    const { engine } = entered(SOLO_BANK)
+    const vm = engine.startPractice()
+    expect(vm.practice!.question!.explain).toBeNull()
+    expect(vm.practice!.question!.steps.every((s) => !JSON.stringify(s).includes(T1.point))).toBe(true)
+    expect(vm.cheatNote).toContain('全表')
+  })
+
+  it('线索档（简单题）：解析无图解、档位标签为关键词线索，线索清单/相关速查引用/错因记录行齐备', () => {
+    const { engine } = entered(SOLO_BANK)
+    const rec = toStage3(engine)
+    const vm = engine.submitFill(rec.answer)
+    const e = vm.practice!.question!.explain!
+    expect(e.diagram).toBeNull()
+    expect(e.modeTag).toBe('线索档 · 关键词线索')
+    expect(e.clues).toEqual(rec.clues)
+    expect(e.cheatRefs).toEqual(rec.cheatRefs) // 相关条目引用随解析给出（答完即解锁）
+    expect(e.causeLine).toBe('词性判错 ×0 · 考点判错 ×0 · 形式/拼写错 ×0')
+  })
+
+  it('图解档（难题）：解析默认带成分图解（与题库一致）与「图解档 · 成分分析」标签', () => {
+    const { engine } = entered(SOLO_HARD_BANK)
+    const rec = currentRecord(engine.startPractice(), SOLO_HARD_BANK)
+    engine.pickPos(rec.pos)
+    engine.pickPoint(rec.point)
+    const vm = engine.submitFill(rec.answer)
+    const e = vm.practice!.question!.explain!
+    expect(e.modeTag).toBe('图解档 · 成分分析')
+    expect(e.diagram).toEqual(T2.diagram)
+    expect(e.point).toBe(T2.point) // 讲解时才点名考点
   })
 })
 

@@ -368,6 +368,15 @@ export function createEngine(deps: EngineDeps): Engine {
       })
     },
 
+    toggleMark() {
+      const prog = session?.prog
+      if (!prog) return reject('现在没有在做题，标成分只在题卡上可用')
+      prog.marked = !prog.marked
+      return buildVm({
+        ok: true,
+        notice: prog.marked ? '已标出句子成分：只标成分，不提示词性 / 考点 / 答案' : undefined,
+      })
+    },
     pickPos(pos) {
       const gate = stepGate(1, '现在不在第 1 步')
       if ('vm' in gate) return gate.vm
