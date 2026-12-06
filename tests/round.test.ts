@@ -47,7 +47,6 @@ function pointBank(counts: Record<string, number>): Bank {
       answer: point === '单复数（规则）' ? 'students' : 'more carefully',
     })),
   )
-  void seq
   return {
     questions,
     cheat: [],
@@ -225,8 +224,12 @@ describe('范围过滤与档位', () => {
     const start = engine.startPractice()
     expect(start.practice!.question!.total).toBe(5)
     expect(start.practice!.sessionNote).toContain('一组 5 题')
+    expect(start.practice!.sessionNote).toContain('本轮进度 0 / 8') // 开组快照从 0 起
     const g = runGroup(engine, bank)
     expect(g.ids).toHaveLength(5)
+    // 组内作答推进本轮进度（第 1 组做完 → 5 / 8）
+    const mid = engine.startPractice()
+    expect(mid.practice!.sessionNote).toContain('本轮进度 5 / 8')
   })
 })
 

@@ -57,10 +57,13 @@ function validCount(value: unknown, options: readonly number[], fallback: number
   return typeof value === 'number' && options.includes(value) ? value : fallback
 }
 
-function validRecent(value: unknown): number {
+/** 近期练习次数的档位边界（读入回落与命令校验共用同一谓词） */
+function isValidRecent(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= RECENT_MIN && value <= RECENT_MAX
-    ? value
-    : RECENT_DEFAULT
+}
+
+function validRecent(value: unknown): number {
+  return isValidRecent(value) ? value : RECENT_DEFAULT
 }
 
 /** 读档案设置：缺键/损坏/版本超前/未知叶子/档位外值 → 逐字段回落默认 */
@@ -133,7 +136,7 @@ export function applyPatch(settings: Settings, patch: SettingsPatch): Settings |
     next.qcount = patch.qcount
   }
   if (patch.recent !== undefined) {
-    if (!Number.isInteger(patch.recent) || patch.recent < RECENT_MIN || patch.recent > RECENT_MAX) {
+    if (!isValidRecent(patch.recent)) {
       return `近期练习次数要在 ${RECENT_MIN} ~ ${RECENT_MAX} 档位内`
     }
     next.recent = patch.recent

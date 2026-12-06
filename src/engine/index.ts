@@ -350,6 +350,10 @@ export function createEngine(deps: EngineDeps): Engine {
         clean: 0,
         flawed: 0,
         tempPoint: tempPoint ?? null,
+        // 本轮进度快照（抽题后口径：重置过则从 0 起）；临时范围组不显示进度，null
+        roundPrior:
+          tempPoint !== undefined ? null : pool.filter((q) => draw.round.done.includes(q.id)).length,
+        roundTotal: tempPoint !== undefined ? null : pool.length,
       }
       openCurrentQuestion()
       return buildVm({

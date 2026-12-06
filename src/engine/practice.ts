@@ -69,6 +69,9 @@ export interface PracticeSession {
   flawed: number
   /** 临时范围（错题本「只练这个考点」发起；null = 常规范围组） */
   tempPoint: string | null
+  /** 本轮进度快照（开组时算好）：池内此前已做数 / 池总数——临时范围组不显示，null */
+  roundPrior: number | null
+  roundTotal: number | null
 }
 
 /** Fisher-Yates 洗牌（引擎内一切随机只经注入的 rng） */
@@ -314,7 +317,12 @@ export function sessionVm(session: PracticeSession | null): PracticeSessionVm | 
         banner: `临时范围 · ${session.tempPoint} —— 仅本次练习生效，设置页的长期范围保持不变`,
       }
     : null
-  const sessionNote = `${session.tempPoint ? '临时范围 · 仅本次生效' : '范围内随机 · 本轮内不重复'} · 一组 ${session.queue.length} 题 · 题卡不显示考点 / 难度`
+  // 本轮进度随组内作答推进（开组快照 + 本组已解决数；重置开新轮后从 0 起）
+  const done = session.roundPrior !== null ? session.roundPrior + session.clean + session.flawed : null
+  const modeNote = session.tempPoint
+    ? '临时范围 · 仅本次生效'
+    : `本轮进度 ${done} / ${session.roundTotal} · 范围内随机、不重复（一轮制）`
+  const sessionNote = `${modeNote} · 一组 ${session.queue.length} 题 · 题卡不显示考点 / 难度`
   const question = questionVm(session)
   if (question) {
     return { question, summary: null, progressLabel: `第 ${question.no} / ${question.total} 题`, tempScope, sessionNote }
@@ -326,8 +334,8 @@ export function sessionVm(session: PracticeSession | null): PracticeSessionVm | 
     flawed: session.flawed,
     line: `共 ${session.queue.length} 题：一次过关 ${session.clean} 题、记错 ${session.flawed} 题`,
     note: session.tempPoint
-      ? '记错的题已进错题本与待重做队列（隔天可重做）；设置页的长期范围保持不变。'
-      : '记错的题已进错题本与待重做队列（隔天可重做）。',
+      ? '下一组自动从这个考点没做过的题里随机抽（临时范围不改动设置页的长期范围）；记错的题已进错题本与待重做队列（隔天可重做）。'
+      : '下一组自动从本轮没做过的题里随机抽，全部做完会自动重开一轮并重新洗牌；记错的题已进错题本与待重做队列（隔天可重做）。',
   }
   return { question: null, summary, progressLabel: null, tempScope, sessionNote }
 }
