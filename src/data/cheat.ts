@@ -32,6 +32,7 @@ export const CHEAT: CheatGroup[] = [
       ['数词 > 1（two / three…）后', '复数名词'],
       ['much / little 后', '不可数'],
       ['every / each 后', '单数'],
+      ['man→men、child→children', '不规则复数'],
     ],
   },
   {
@@ -50,6 +51,7 @@ export const CHEAT: CheatGroup[] = [
       ['动词、介词后', '宾格（me / him / them）'],
       ['名词前面', '形容词性物主（my / his）'],
       ['后面无名词', '名词性物主（mine / his）'],
+      ['主语和宾语是同一人或物', '反身代词（myself / themselves）'],
     ],
   },
   {
