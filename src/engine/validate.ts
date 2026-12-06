@@ -44,7 +44,7 @@ export function validateBank(bank: Bank): BankValidationReport {
   for (const group of bank.scope) {
     const want = expected.get(group.g)
     if (want === undefined) {
-      push('scope/leaf-count', `范围树出现规格外的组："${group.g}"`)
+      push('scope/unexpected-group', `范围树出现规格外的组："${group.g}"`)
     } else {
       if (group.leaves.length !== want) {
         push('scope/leaf-count', `范围树组 "${group.g}" 应有 ${want} 个叶子，实际 ${group.leaves.length} 个`)
@@ -56,7 +56,7 @@ export function validateBank(bank: Bank): BankValidationReport {
       else leafOwner.set(leaf, group.g)
     }
   }
-  for (const missing of expected.keys()) push('scope/leaf-count', `范围树缺少规格组 "${missing}"`)
+  for (const missing of expected.keys()) push('scope/missing-group', `范围树缺少规格组 "${missing}"`)
 
   // ---- 速查表结构：组名与范围树组名同一套、组内有行、行内线索与结论非空 ----
   const scopeGroups = new Set(bank.scope.map((g) => g.g))

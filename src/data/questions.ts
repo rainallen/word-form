@@ -3,11 +3,13 @@ import type { QuestionRecord } from './types'
 /**
  * 种子题库：v2 原型（docs/word-trans-v2-visual.html）PRACTICE 3 题 + QUIZ 5 题，
  * 迁移为统一的 QuestionRecord 形状（练习与测验共用同一题库）。
- * 迁移时的三处对齐（校验器把关，扩题时别退回去）：
+ * 迁移时的四处对齐（校验器把关，扩题时别退回去）：
  * - point / pointOptions 一律使用范围树叶子名（原型里的「形容词比较级」等已归位为「比较级」）；
  * - QUIZ 的 wrong 从「类型 · 规则」字符串拆为 {type, rule}，kp 归位为叶子考点，
  *   并补齐三步作答所需的 pointOptions / pointHint / icptWhy / parts；
- * - parts 末尾成分带上句末标点，确保能逐字拼回 pre/post。
+ * - parts 末尾成分带上句末标点，确保能逐字拼回 pre/post；
+ * - p1 的 clues 删去原型第 3 条（"需要成分分析的题 → 解析带主系表图解"——那是 UI 行为
+ *   说明，不是本题的判定线索）。
  * 12 号票把题库扩到 50 题、覆盖全部 27 叶子并配平 基础:中考 ≈ 3:7。
  */
 export const QUESTIONS: QuestionRecord[] = [

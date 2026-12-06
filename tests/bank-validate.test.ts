@@ -29,6 +29,9 @@ function validateSabotaged(mutate: (bank: Bank) => void) {
 /** 报告里的问题码清单（断言「某个守门检查确实拦住了这类坏数据」） */
 const codes = (report: { issues: Array<{ code: string }> }) => report.issues.map((i) => i.code)
 
+/** 按 id 定位题目：注入目标不依赖种子排序（12 号票扩到 50 题后会重排） */
+const byId = (b: Bank, id: string) => b.questions.find((q) => q.id === id)!
+
 describe('题库校验：种子数据全绿（基线）', () => {
   it('默认引擎用种子题库校验通过、零问题', () => {
     const engine = createEngine({
@@ -57,6 +60,22 @@ describe('题库校验：范围树与速查表结构', () => {
     expect(codes(report)).toContain('scope/leaf-count')
   })
 
+  it('多出规格外的组 → scope/unexpected-group', () => {
+    const report = validateSabotaged((b) => {
+      b.scope.push({ g: '连词', leaves: ['because'] })
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('scope/unexpected-group')
+  })
+
+  it('缺少规格组 → scope/missing-group', () => {
+    const report = validateSabotaged((b) => {
+      b.scope = b.scope.filter((g) => g.g !== '副词') // 连带触发速查表组漂移等码，断言含目标码即可
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('scope/missing-group')
+  })
+
   it('叶子名重复 → scope/duplicate-leaf（point 必须唯一定位一个叶子）', () => {
     const report = validateSabotaged((b) => {
       const adverbs = b.scope.find((g) => g.g === '副词')!
@@ -78,7 +97,7 @@ describe('题库校验：范围树与速查表结构', () => {
 describe('题库校验：考点与速查引用（逐题）', () => {
   it('考点不在范围树叶子里 → question/point-not-leaf', () => {
     const report = validateSabotaged((b) => {
-      b.questions[0].point = '系动词接形容词' // 少个"后"，抽题会找不到考点
+      byId(b, 'p1').point = '系动词接形容词' // 少个"后"，抽题会找不到考点
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/point-not-leaf')
@@ -86,7 +105,7 @@ describe('题库校验：考点与速查引用（逐题）', () => {
 
   it('cheatRefs 指向不存在的速查表组 → question/cheatref-unknown-group', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].cheatRefs[0].g = '语法'
+      byId(b, 'p2').cheatRefs[0].g = '语法'
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/cheatref-unknown-group')
@@ -94,7 +113,7 @@ describe('题库校验：考点与速查引用（逐题）', () => {
 
   it('cheatRefs 行号越界 → question/cheatref-row-out-of-range', () => {
     const report = validateSabotaged((b) => {
-      b.questions[0].cheatRefs[0].rows = [99]
+      byId(b, 'p1').cheatRefs[0].rows = [99]
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/cheatref-row-out-of-range')
@@ -104,7 +123,7 @@ describe('题库校验：考点与速查引用（逐题）', () => {
 describe('题库校验：wrong 映射与 pointOptions', () => {
   it('wrong 键与 answer 规范相等 → question/wrong-key-equals-answer（错误形不能就是答案）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[3].wrong['Families'] = { type: '形式错', rule: '误标' } // canonical = families = answer
+      byId(b, 'q1').wrong['Families'] = { type: '形式错', rule: '误标' } // canonical = families = answer
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/wrong-key-equals-answer')
@@ -112,7 +131,7 @@ describe('题库校验：wrong 映射与 pointOptions', () => {
 
   it('wrong 键规范形互相碰撞 → question/wrong-keys-collide（判分查表会歧义）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[4].wrong['READ'] = { type: '形式错', rule: '误标' } // canonical = read，与既有键碰撞
+      byId(b, 'q2').wrong['READ'] = { type: '形式错', rule: '误标' } // canonical = read，与既有键碰撞
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/wrong-keys-collide')
@@ -120,7 +139,7 @@ describe('题库校验：wrong 映射与 pointOptions', () => {
 
   it('wrong 键未存成规范形 → question/wrong-key-not-canonical（判分按规范形查表会漏）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].wrong['Heavily'] = { type: '形式错', rule: '误标' }
+      byId(b, 'p2').wrong['Heavily'] = { type: '形式错', rule: '误标' }
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/wrong-key-not-canonical')
@@ -128,7 +147,7 @@ describe('题库校验：wrong 映射与 pointOptions', () => {
 
   it('answer 未存成规范形 → question/answer-not-canonical', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].answer = 'Heavily '
+      byId(b, 'p2').answer = 'Heavily '
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/answer-not-canonical')
@@ -136,7 +155,7 @@ describe('题库校验：wrong 映射与 pointOptions', () => {
 
   it('pointOptions 缺正确考点 → question/pointoptions-missing-point', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].pointOptions = ['比较级', '最高级', '单复数（规则）', '不可数名词']
+      byId(b, 'p2').pointOptions = ['比较级', '最高级', '单复数（规则）', '不可数名词']
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/pointoptions-missing-point')
@@ -144,7 +163,7 @@ describe('题库校验：wrong 映射与 pointOptions', () => {
 
   it('pointOptions 出现重复选项 → question/pointoptions-duplicate', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].pointOptions = ['形容词变副词', '比较级', '比较级', '单复数（规则）']
+      byId(b, 'p2').pointOptions = ['形容词变副词', '比较级', '比较级', '单复数（规则）']
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/pointoptions-duplicate')
@@ -152,7 +171,7 @@ describe('题库校验：wrong 映射与 pointOptions', () => {
 
   it('pointOptions 干扰项不是范围树叶子 → question/pointoptions-non-leaf（选项必须是真考点）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].pointOptions = ['形容词变副词', '比较级', '最高级', '名词单复数']
+      byId(b, 'p2').pointOptions = ['形容词变副词', '比较级', '最高级', '名词单复数']
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/pointoptions-non-leaf')
@@ -160,7 +179,7 @@ describe('题库校验：wrong 映射与 pointOptions', () => {
 
   it('pointOptions 不是 4 项 → question/pointoptions-size（正确考点 + 3 个干扰项）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].pointOptions = ['形容词变副词', '比较级', '最高级']
+      byId(b, 'p2').pointOptions = ['形容词变副词', '比较级', '最高级']
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/pointoptions-size')
@@ -170,7 +189,7 @@ describe('题库校验：wrong 映射与 pointOptions', () => {
 describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
   it('考点选错的线索被清空 → question/field-empty（pointHint 是选错时的唯一抓手）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[0].pointHint = ''
+      byId(b, 'p1').pointHint = ''
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/field-empty')
@@ -178,7 +197,7 @@ describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
 
   it('parts 拼不回 pre 文本 → question/parts-mismatch（着色句会与原句对不上）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[0].pre = 'The flowers look '
+      byId(b, 'p1').pre = 'The flowers look '
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/parts-mismatch')
@@ -186,7 +205,7 @@ describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
 
   it('parts 拼不回 post 文本 → question/parts-mismatch', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].post = ' last night'
+      byId(b, 'p2').post = ' last night'
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/parts-mismatch')
@@ -194,7 +213,7 @@ describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
 
   it('parts 缺空格片段 → question/parts-blank-count（拦截卡靠它标注空格成分）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[0].parts = b.questions[0].parts.filter((p) => !('blank' in p))
+      byId(b, 'p1').parts = byId(b, 'p1').parts.filter((p) => !('blank' in p))
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/parts-blank-count')
@@ -202,7 +221,7 @@ describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
 
   it('非 hard 题带成分图解 → question/diagram-without-hard（图解仅图解档难题有）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].diagram = structuredClone(b.questions[0].diagram)
+      byId(b, 'p2').diagram = structuredClone(byId(b, 'p1').diagram)
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/diagram-without-hard')
@@ -210,7 +229,7 @@ describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
 
   it('hard 题缺成分图解 → question/hard-without-diagram（难题解析默认展开图解）', () => {
     const report = validateSabotaged((b) => {
-      delete b.questions[0].diagram
+      delete byId(b, 'p1').diagram
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/hard-without-diagram')
@@ -219,7 +238,7 @@ describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
   it('词性不在六词性里 → question/pos-invalid', () => {
     const report = validateSabotaged((b) => {
       // 类型系统拦不住的坏数据（外部导入/手改 JSON），正是校验器的职责
-      ;(b.questions[0] as { pos: string }).pos = '介词'
+      ;(byId(b, 'p1') as { pos: string }).pos = '介词'
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/pos-invalid')
@@ -227,7 +246,7 @@ describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
 
   it('题目 id 重复 → question/dup-id（错题本/统计都以 id 记账）', () => {
     const report = validateSabotaged((b) => {
-      b.questions[1].id = b.questions[0].id
+      byId(b, 'p2').id = byId(b, 'p1').id
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/dup-id')
@@ -235,7 +254,7 @@ describe('题库校验：parts 拼回 / 图解 / 词性 / 杂项', () => {
 
   it('难度不合法 → question/difficulty-invalid（仅 基础/中考 两档，供 3:7 配比）', () => {
     const report = validateSabotaged((b) => {
-      ;(b.questions[0] as { difficulty: string }).difficulty = '困难'
+      ;(byId(b, 'p1') as { difficulty: string }).difficulty = '困难'
     })
     expect(report.ok).toBe(false)
     expect(codes(report)).toContain('question/difficulty-invalid')
