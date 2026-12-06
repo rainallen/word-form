@@ -24,6 +24,7 @@ import {
   saveRecords,
   sessionVm,
   type PracticeSession,
+  type QuestionProgress,
 } from './practice'
 
 export type {
@@ -143,6 +144,20 @@ export function createEngine(deps: EngineDeps): Engine {
     return buildVm({ ok: false, notice })
   }
 
+  /** 守卫：给定步骤可作答则返回其轨迹；否则返回带 notice 的拒绝 vm（六命令共用） */
+  function stepGate(step: 1 | 2 | 3, notice: string): { prog: QuestionProgress } | { vm: AppVm } {
+    const prog = session?.prog
+    if (!prog || prog.resolved || prog.stage !== step) return { vm: reject(notice) }
+    return { prog }
+  }
+
+  /** 开当前题：新作答轨迹，考点显示序经注入 rng 洗牌定死（重渲染稳定） */
+  function openCurrentQuestion(): QuestionProgress {
+    const prog = freshProgress(session!.queue[session!.idx]!.pointOptions, deps.rng)
+    session!.prog = prog
+    return prog
+  }
+
   /**
    * 当前题 resolved：结算一次过关 / 记错，并把该题错因与错题记录
    * 原子落档到当前档案命名空间（wt.<id>.records，唯一写点）。
@@ -254,58 +269,54 @@ export function createEngine(deps: EngineDeps): Engine {
       session = {
         queue: drawGroup(bank.questions, deps.rng, PRACTICE_GROUP_DEFAULT),
         idx: 0,
-        prog: freshProgress(),
+        prog: null,
         clean: 0,
         flawed: 0,
       }
+      openCurrentQuestion()
       return buildVm({ ok: true, nav: 'practice' })
     },
 
     pickPos(pos) {
-      if (!session?.prog || session.prog.resolved || session.prog.stage !== 1) {
-        return reject('现在不在第 1 步')
-      }
-      const q = session.queue[session.idx]!
+      const gate = stepGate(1, '现在不在第 1 步')
+      if ('vm' in gate) return gate.vm
+      const q = session!.queue[session!.idx]!
       if (pos !== q.pos) {
-        session.prog.posWrongPicks.push(pos) // 错选记拦截（记档在先，提示在后）
+        gate.prog.posWrongPicks.push(pos) // 错选记拦截（记档在先，提示在后）
       } else {
-        session.prog.stage = 2
+        gate.prog.stage = 2
       }
       return buildVm({ ok: true })
     },
     pickPoint(option) {
-      if (!session?.prog || session.prog.resolved || session.prog.stage !== 2) {
-        return reject('现在不在第 2 步')
-      }
-      const q = session.queue[session.idx]!
+      const gate = stepGate(2, '现在不在第 2 步')
+      if ('vm' in gate) return gate.vm
+      const q = session!.queue[session!.idx]!
       if (option !== q.point) {
-        session.prog.pointWrongPicks.push(option)
+        gate.prog.pointWrongPicks.push(option)
       } else {
-        session.prog.stage = 3
+        gate.prog.stage = 3
       }
       return buildVm({ ok: true })
     },
     submitFill(text) {
-      if (!session?.prog || session.prog.resolved || session.prog.stage !== 3) {
-        return reject('现在不在第 3 步')
-      }
+      const gate = stepGate(3, '现在不在第 3 步')
+      if ('vm' in gate) return gate.vm
       if (!text.trim()) return reject('先填一个形式再提交')
-      const q = session.queue[session.idx]!
+      const q = session!.queue[session!.idx]!
       const result = gradeFill(q, text)
-      const prog = session.prog
-      prog.lastFill = result.correct ? text.trim() : result.attempt
+      gate.prog.lastFill = result.correct ? text.trim() : result.attempt
       if (result.correct) {
         resolveCurrent(false)
       } else {
-        prog.fills.push({ attempt: result.attempt, ...result.attribution })
+        gate.prog.fills.push({ attempt: result.attempt, ...result.attribution })
       }
       return buildVm({ ok: true })
     },
     revealAnswer() {
-      if (!session?.prog || session.prog.resolved || session.prog.stage !== 3) {
-        return reject('现在不能看解析')
-      }
-      if (session.prog.fills.length === 0) {
+      const gate = stepGate(3, '现在不能看解析')
+      if ('vm' in gate) return gate.vm
+      if (gate.prog.fills.length === 0) {
         return reject('先提交一次答案，判错后可以再试或看解析')
       }
       resolveCurrent(true) // 直接看解析：本题记为错
@@ -320,10 +331,9 @@ export function createEngine(deps: EngineDeps): Engine {
       return buildVm({ ok: true })
     },
     nextQuestion() {
-      if (!session || session.prog === null) return reject('先答完这道题')
-      if (!session.prog.resolved) return reject('先答完这道题')
+      if (!session?.prog?.resolved) return reject('先答完这道题')
       session.idx += 1
-      session.prog = session.idx < session.queue.length ? freshProgress() : null // 越过末题 → 组末小结
+      session.prog = session.idx < session.queue.length ? openCurrentQuestion() : null // 越过末题 → 组末小结
       return buildVm({ ok: true })
     },
   }

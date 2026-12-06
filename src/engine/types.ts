@@ -144,12 +144,16 @@ export interface PracticeSummaryVm {
   clean: number
   /** 记错题数（进错题本与待重做队列） */
   flawed: number
+  /** 小结一行文案（计数成文出自引擎，壳不拼装） */
+  line: string
 }
 
 /** 练习会话视图：question 与 summary 互斥（组进行中 / 组末小结） */
 export interface PracticeSessionVm {
   question: PracticeQuestionVm | null
   summary: PracticeSummaryVm | null
+  /** 进度行文案（如「第 1 / 8 题」）；组末小结时为 null */
+  progressLabel: string | null
 }
 
 /** 档案命令的返回视图模型：UI 壳所需的一切（导航意图与提示文案也在其中，壳不做派生计算） */

@@ -64,14 +64,19 @@ function newEngine(storage: MemoryStorage, bank: Bank = TEST_BANK): Engine {
   return createEngine({ storage, clock: fixedClock(T0), rng: seededRng(20261206), bank })
 }
 
-/** 已进入档案 p1 的引擎（练习命令的前置） */
-function entered(bank: Bank = TEST_BANK) {
+/** 以给定种子构造并进入档案 p1 的引擎（显示序/抽题不变量用可变种子） */
+function enterWith(seed: number, bank: Bank = TEST_BANK) {
   const storage = memoryStorage()
-  const engine = newEngine(storage, bank)
+  const engine = createEngine({ storage, clock: fixedClock(T0), rng: seededRng(seed), bank })
   engine.openApp()
   engine.createProfile({ name: '小林', av: 0 })
   engine.selectProfile('p1')
   return { engine, storage }
+}
+
+/** 已进入档案 p1 的引擎（练习命令的前置） */
+function entered(bank: Bank = TEST_BANK) {
+  return enterWith(20261206, bank)
 }
 
 describe('开始练习（startPractice）', () => {
@@ -138,6 +143,14 @@ function wrongPosOf(q: QuestionRecord): Pos {
   return all.find((p) => p !== q.pos)!
 }
 
+/** 单题库下走到第 3 步（当前题恒为 T1；两处 describe 共用） */
+function toStage3(engine: Engine): QuestionRecord {
+  const rec = currentRecord(engine.startPractice(), SOLO_BANK)
+  engine.pickPos(rec.pos)
+  engine.pickPoint(rec.point)
+  return rec
+}
+
 describe('第 1 步 · 判词性', () => {
   it('错选记拦截：计数+1、出文字版判定依据、停在第 1 步、错选项标 missed 而正确项不标', () => {
     const { engine } = entered()
@@ -175,7 +188,7 @@ describe('第 1 步 · 判词性', () => {
     expect(s1.picks!.find((p) => p.label === rec.pos)!.state).toBe('picked')
     const s2 = q.steps[1]
     expect(s2.state).toBe('active')
-    expect(s2.picks!.map((p) => p.label)).toEqual(rec.pointOptions)
+    expect([...s2.picks!.map((p) => p.label)].sort()).toEqual([...rec.pointOptions].sort()) // 显示序洗牌，集合不变
     expect(s2.picks!.every((p) => p.state === 'idle')).toBe(true) // 考点正确项同样不提前标出
     expect(q.steps[2].state).toBe('ghost')
   })
@@ -259,14 +272,6 @@ describe('状态机守卫（非法命令不改状态）', () => {
 })
 
 describe('第 3 步 · 填形式与判分（与考试同口径）', () => {
-  /** 走到第 3 步（单题库，当前题恒为 T1） */
-  function toStage3(engine: Engine) {
-    const rec = currentRecord(engine.startPractice(), SOLO_BANK)
-    engine.pickPos(rec.pos)
-    engine.pickPoint(rec.point)
-    return rec
-  }
-
   it('空提交被拒绝且不记任何错因', () => {
     const { engine } = entered(SOLO_BANK)
     toStage3(engine)
@@ -349,13 +354,6 @@ describe('揭示与记档（错题本 / 待重做 / 错因四类按档案持久�
     }
     expect(doc.schemaVersion).toBe(1)
     return doc.data
-  }
-
-  function toStage3(engine: Engine) {
-    const rec = currentRecord(engine.startPractice(), SOLO_BANK)
-    engine.pickPos(rec.pos)
-    engine.pickPoint(rec.point)
-    return rec
   }
 
   it('一次过关不写任何学习记录键（既不计数也不进错题本）', () => {
@@ -502,7 +500,8 @@ describe('展开重看与组推进（组末小结 / 再来一组）', () => {
 
     const vm = engine.nextQuestion()
     expect(vm.practice!.question).toBeNull()
-    expect(vm.practice!.summary).toEqual({ total: 2, clean: 1, flawed: 1 })
+    expect(vm.practice!.summary).toEqual({ total: 2, clean: 1, flawed: 1, line: '共 2 题：一次过关 1 题、记错 1 题' })
+    expect(vm.practice!.progressLabel).toBeNull()
 
     // 再来一组：重开新组回到第 1 题
     const again = engine.startPractice()
@@ -566,5 +565,33 @@ describe('抽题不变量与作废', () => {
     const vm = engine.selectProfile('p1')
     expect(vm.practice).toBeNull()
     expect(engine.pickPos(rec.pos).ok).toBe(false) // 会话已弃，作答命令一律拒绝
+  })
+})
+
+describe('考点显示序（开题洗牌，防「选第一个」猜对）', () => {
+  it('选项恒为题库 pointOptions 的排列，且同题内跨命令稳定', () => {
+    for (const seed of [3, 11, 88, 2027]) {
+      const { engine } = enterWith(seed, SOLO_BANK)
+      const rec = currentRecord(engine.startPractice(), SOLO_BANK)
+      const first = engine.pickPos(rec.pos)
+      const wrong1 = rec.pointOptions.find((o) => o !== rec.point)!
+      const picks1 = first.practice!.question!.steps[1].picks!
+      expect([...picks1.map((p) => p.label)].sort()).toEqual([...rec.pointOptions].sort())
+
+      const wrong2 = rec.pointOptions.find((o) => o !== rec.point && o !== wrong1)!
+      const picks2 = engine.pickPoint(wrong2).practice!.question!.steps[1].picks!
+      expect(picks2.map((p) => p.label)).toEqual(picks1.map((p) => p.label)) // 只在开题时洗一次
+    }
+  })
+
+  it('正确考点不恒居首：多种子下显示位置会变化（题库存储序正确项全部居首）', () => {
+    const positions = new Set<number>()
+    for (const seed of [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233]) {
+      const { engine } = enterWith(seed, SOLO_BANK)
+      const rec = currentRecord(engine.startPractice(), SOLO_BANK)
+      const picks = engine.pickPos(rec.pos).practice!.question!.steps[1].picks!
+      positions.add(picks.findIndex((p) => p.label === rec.point))
+    }
+    expect(positions.size).toBeGreaterThan(1)
   })
 })

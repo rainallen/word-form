@@ -41,19 +41,22 @@ export interface QuestionProgress {
   revealed: boolean
   posWrongPicks: Pos[]
   pointWrongPicks: string[]
+  /** 考点选项的显示序（开题时经 rng 洗牌定死——题库存储序正确项恒居首，照抄即可被位置猜对） */
+  pointOrder: string[]
   /** 全部判错提交（归因逐次记录，错因计数按类累计） */
   fills: FillAttempt[]
   lastFill: string
   expanded: Record<1 | 2 | 3, boolean>
 }
 
-export function freshProgress(): QuestionProgress {
+export function freshProgress(pointOptions: readonly string[], rng: Rng): QuestionProgress {
   return {
     stage: 1,
     resolved: false,
     revealed: false,
     posWrongPicks: [],
     pointWrongPicks: [],
+    pointOrder: shuffle(pointOptions, rng),
     fills: [],
     lastFill: '',
     expanded: { 1: false, 2: false, 3: false },
@@ -69,14 +72,19 @@ export interface PracticeSession {
   flawed: number
 }
 
+/** Fisher-Yates 洗牌（引擎内一切随机只经注入的 rng） */
+function shuffle<T>(items: readonly T[], rng: Rng): T[] {
+  const out = [...items]
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[out[i], out[j]] = [out[j], out[i]]
+  }
+  return out
+}
+
 /** 全范围简单随机抽一组：洗牌后取前 groupCount 题（组内天然不重复；题不足则整组更短） */
 export function drawGroup(questions: QuestionRecord[], rng: Rng, groupCount: number): QuestionRecord[] {
-  const shuffled = [...questions]
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
-  }
-  return shuffled.slice(0, groupCount)
+  return shuffle(questions, rng).slice(0, groupCount)
 }
 
 /* ---- 判分与归因（spec：与考试同口径） ---- */
@@ -130,7 +138,8 @@ export function emptyRecords(): ProfileRecords {
 export function loadRecords(storage: StorageAdapter, profileId: string): ProfileRecords {
   const doc = readDoc<ProfileRecords>(storage, profileKey(profileId, RECORDS_LEAF))
   if (!doc) return emptyRecords()
-  return { ...emptyRecords(), ...doc, causes: { ...emptyRecords().causes, ...doc.causes } }
+  const base = emptyRecords()
+  return { ...base, ...doc, causes: { ...base.causes, ...doc.causes } }
 }
 
 export function saveRecords(storage: StorageAdapter, profileId: string, records: ProfileRecords): void {
@@ -203,28 +212,35 @@ function pickStates(
 function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): StepVm {
   const done = prog.resolved || step < prog.stage
   const state: StepVm['state'] = done ? 'done' : step === prog.stage ? 'active' : 'ghost'
-  const base = { step, name: STEP_NAMES[step], state, expanded: prog.expanded[step] }
-  if (!done) {
-    const active = state === 'active'
-    return {
-      ...base,
-      summary: null,
-      picks: !active
-        ? null
-        : step === 1
-          ? pickStates(POS, q.pos, prog.posWrongPicks, false)
-          : step === 2
-            ? pickStates(q.pointOptions, q.point, prog.pointWrongPicks, false)
-            : null,
-      intercept: step === 1 && active && prog.posWrongPicks.length > 0
+  // 错选/判错只可能发生在已作答过的步骤上——ghost 步骤这些字段天然为 null
+  const common = {
+    step,
+    name: STEP_NAMES[step],
+    state,
+    expanded: prog.expanded[step],
+    intercept:
+      step === 1 && prog.posWrongPicks.length > 0
         ? { wrongPick: prog.posWrongPicks[prog.posWrongPicks.length - 1]!, why: q.icptWhy }
         : null,
-      hint: step === 2 && active && prog.pointWrongPicks.length > 0 ? q.pointHint : null,
-      lastFill: step === 3 ? prog.lastFill || null : null,
-      fillWrong: step === 3 && active && prog.fills.length > 0 ? prog.fills[prog.fills.length - 1]! : null,
+    hint: step === 2 && prog.pointWrongPicks.length > 0 ? q.pointHint : null,
+    lastFill: step === 3 && prog.lastFill ? prog.lastFill : null,
+    fillWrong: step === 3 && prog.fills.length > 0 ? prog.fills[prog.fills.length - 1]! : null,
+  }
+  if (state === 'ghost') {
+    return { ...common, summary: null, picks: null }
+  }
+  if (!done) {
+    return {
+      ...common,
+      summary: null,
+      picks:
+        step === 1
+          ? pickStates(POS, q.pos, prog.posWrongPicks, false)
+          : step === 2
+            ? pickStates(prog.pointOrder, q.point, prog.pointWrongPicks, false)
+            : null,
     }
   }
-  const lastFill = prog.fills[prog.fills.length - 1]
   const summary =
     step === 1
       ? {
@@ -250,20 +266,14 @@ function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): Ste
                 : `填了${[...prog.fills.map((f) => f.attempt), ...(prog.revealed ? ['（看解析）'] : [])].join('、')} → 正确：${q.answer}`,
           }
   return {
-    ...base,
+    ...common,
     summary,
     picks:
       step === 1
         ? pickStates(POS, q.pos, prog.posWrongPicks, true)
         : step === 2
-          ? pickStates(q.pointOptions, q.point, prog.pointWrongPicks, true)
+          ? pickStates(prog.pointOrder, q.point, prog.pointWrongPicks, true)
           : null,
-    intercept: step === 1 && prog.posWrongPicks.length > 0
-      ? { wrongPick: prog.posWrongPicks[prog.posWrongPicks.length - 1]!, why: q.icptWhy }
-      : null,
-    hint: step === 2 && prog.pointWrongPicks.length > 0 ? q.pointHint : null,
-    lastFill: step === 3 ? prog.lastFill || null : null,
-    fillWrong: step === 3 && prog.fills.length > 0 ? lastFill! : null,
   }
 }
 
@@ -304,9 +314,16 @@ export function questionVm(session: PracticeSession): PracticeQuestionVm | null 
 export function sessionVm(session: PracticeSession | null): PracticeSessionVm | null {
   if (!session) return null
   const question = questionVm(session)
-  if (question) return { question, summary: null }
-  const summary: PracticeSummaryVm = { total: session.queue.length, clean: session.clean, flawed: session.flawed }
-  return { question: null, summary }
+  if (question) {
+    return { question, summary: null, progressLabel: `第 ${question.no} / ${question.total} 题` }
+  }
+  const summary: PracticeSummaryVm = {
+    total: session.queue.length,
+    clean: session.clean,
+    flawed: session.flawed,
+    line: `共 ${session.queue.length} 题：一次过关 ${session.clean} 题、记错 ${session.flawed} 题`,
+  }
+  return { question: null, summary, progressLabel: null }
 }
 
 /* ---- 判分（规范化 + wrong 映射归因；练习与测验同口径） ---- */

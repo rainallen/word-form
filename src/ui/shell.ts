@@ -89,7 +89,7 @@ function renderProfileRows(vm: AppVm): void {
 const VIEW_PRACTICE = 'view-practice'
 
 function interceptHtml(i: { wrongPick: string; why: string }): string {
-  // why 是题库数据里的受信 HTML（校验器把关），按原样呈现
+  // why 是题库作者书写的 HTML（<b> 强调等，沿原型按原样呈现；壳不重组题库内容）
   return `<div class="icpt">
     <div class="icpt-head"><span class="hint-tag">拦截 · 判词性</span>
       <span>「${esc(i.wrongPick)}」不对——再选一次</span></div>
@@ -213,13 +213,13 @@ function renderPractice(vm: AppVm): void {
     progress.innerHTML = ''
     body.innerHTML = `<div class="card done-card">
       <h3>这一组练完了</h3>
-      <p class="sub">共 ${p.summary.total} 题：一次过关 ${p.summary.clean} 题、记错 ${p.summary.flawed} 题。记错的题已进错题本与待重做队列（隔天可重做）。</p>
+      <p class="sub">${esc(p.summary.line)}。记错的题已进错题本与待重做队列（隔天可重做）。</p>
       <div class="next-row"><button type="button" class="btn primary" id="p-again">再来一组</button></div>
     </div>`
     return
   }
   const q = p.question!
-  progress.innerHTML = `第 <b>${q.no}</b> / ${q.total} 题<span class="note">全范围随机 · 题卡不显示考点 / 难度</span>`
+  progress.innerHTML = `${esc(p.progressLabel ?? '')}<span class="note">全范围随机 · 题卡不显示考点 / 难度</span>`
   body.innerHTML = questionHtml(q)
   // 第 3 步作答中：焦点落在填空输入；解析出现：滚动到结果区
   if (!q.resolved && q.stage === 3) {
