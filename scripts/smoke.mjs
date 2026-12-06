@@ -249,6 +249,24 @@ try {
   await check('交卷后计时冻结', (await page.textContent('#q-timer')) === frozen)
   await check('重新测验入口出现', await page.isVisible('#q-again'))
 
+  // 8.6 复盘讲解（10 票）：错题默认展开（本卷全错）、行可点收起/再展开；讲解带考点与相关速查 mini
+  await check('复盘行默认全部展开（错题展开态）', (await page.locator('#q-body .rv-detail:not([hidden])').count()) === quizN)
+  await check('复盘讲解带考点标签（讲解时才出现）', (await page.locator('#q-body .rv-detail .tag.kp').count()) === quizN)
+  await check('复盘按题内嵌相关速查 mini', (await page.locator('#q-body .cheat-mini').count()) === quizN)
+  const firstRow = page.locator('#q-body .rrow').first()
+  await firstRow.click()
+  await check('点复盘行收起该行讲解', (await page.locator('#q-body .rv-detail:not([hidden])').count()) === quizN - 1)
+  await check('收起后行尾提示「展开」', (await firstRow.locator('.chev').textContent()) === '▾ 展开')
+  await firstRow.click()
+  await check('再点重新展开', (await page.locator('#q-body .rv-detail:not([hidden])').count()) === quizN)
+  await page.click('#q-body [data-cheat]')
+  await check('复盘里的速查表入口开全表浮层', await page.isVisible('#cheat-modal .cheat-g'))
+  await page.keyboard.press('Escape')
+  await check('Esc 关闭浮层回到复盘', !(await page.isVisible('#cheat-modal')))
+  await page.click('#btn-cheat-top')
+  await check('交卷后顶栏速查表可打开全表', await page.isVisible('#cheat-modal .cheat-g'))
+  await page.keyboard.press('Escape')
+
   // 9. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })
   await check('重载仍从选择页开始', await page.isVisible('#view-pick'))

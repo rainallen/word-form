@@ -69,7 +69,14 @@ export type {
   WrongRecord,
 } from './practice'
 export type { Settings, SettingsPatch } from './settings'
-export type { QuizQuestionVm, QuizResultVm, QuizReviewRowVm, QuizSessionVm, QuizSheetCellVm } from './types'
+export type {
+  QuizQuestionVm,
+  QuizResultVm,
+  QuizReviewDetailVm,
+  QuizReviewRowVm,
+  QuizSessionVm,
+  QuizSheetCellVm,
+} from './types'
 export { formatDuration } from './quiz'
 export {
   PRACTICE_COUNT_OPTIONS,
@@ -467,6 +474,7 @@ export function createEngine(deps: EngineDeps): Engine {
         startedAt: deps.clock.now(),
         submittedAt: null,
         graded: null,
+        reviewOpen: null,
       }
       return buildVm({ ok: true, nav: 'quiz' })
     },
@@ -489,6 +497,7 @@ export function createEngine(deps: EngineDeps): Engine {
       if (remaining > 0) return reject(`还有 ${remaining} 题没答完——答完才能交卷`) // 未答完禁交卷
       const graded = gradeQuiz(paper) // 统一判分：与练习同口径（gradeFill 单源），只取对/错
       paper.graded = graded
+      paper.reviewOpen = graded.map((ok) => !ok) // 复盘默认态：错题展开、对题收起
       const wrongs = paper.queue.filter((_, i) => !graded[i])
       const now = deps.clock.now()
       if (wrongs.length > 0) {
@@ -500,6 +509,15 @@ export function createEngine(deps: EngineDeps): Engine {
         )
       }
       paper.submittedAt = now // 交卷即冻结用时
+      return buildVm({ ok: true })
+    },
+
+    toggleReviewItem(no) {
+      const paper = quiz
+      if (!paper) return reject('现在没有进行中的测验')
+      if (paper.submittedAt === null) return reject('交卷后的复盘里才能展开讲解')
+      if (!Number.isInteger(no) || no < 1 || no > paper.queue.length) return reject('卷上没有这一题')
+      paper.reviewOpen![no - 1] = !paper.reviewOpen![no - 1]!
       return buildVm({ ok: true })
     },
   }

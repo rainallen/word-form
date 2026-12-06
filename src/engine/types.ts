@@ -190,7 +190,25 @@ export interface QuizQuestionVm {
   answer: string | null
 }
 
-/** 交卷后的复盘行视图（08 票：句子 + 作答 vs 正确 + 对错；完整讲解在 10 票长出） */
+/**
+ * 交卷后每题的讲解视图（10 票）：full = 错题完整讲解（线索 → 考点 → 形式 → 图解 → 相关速查），
+ * simple = 对题简版（考点 + 首条线索 + 相关速查）。行的讲解形态按对错固定，切换只动 expanded。
+ */
+export interface QuizReviewDetailVm {
+  kind: 'full' | 'simple'
+  /** 讲解时才出现的考点标签 */
+  point: string
+  /** full = 全部判定线索；simple = 首条 */
+  clues: string[]
+  /** 仅 full：形式对比与错因点名（归因与练习判分同源 gradeFill） */
+  form: { raw: string; answer: string; wrongText: string } | null
+  /** 图解档难题的成分图解（仅 full；hard 题非 null，讲解形态） */
+  diagram: Diagram | null
+  /** 相关速查条目引用（交卷后按卷解锁的数据源；壳按数据模块 CHEAT 渲染 mini） */
+  cheatRefs: CheatRef[]
+}
+
+/** 交卷后的复盘行视图（10 票：句子 + 作答 vs 正确 + 对错 + 讲解；错题排前） */
 export interface QuizReviewRowVm {
   no: number
   pre: string
@@ -203,9 +221,15 @@ export interface QuizReviewRowVm {
   correct: boolean
   /** 对/错标记文案（引擎成文） */
   verdict: string
+  /** 行默认态：错题展开、对题收起（toggleReviewItem 切换） */
+  expanded: boolean
+  /** 行尾切换文案（'▴ 收起' / '▾ 展开' / '▾ 简版'）——引擎成文 */
+  chevLabel: string
+  /** 讲解内容（错题 full / 对题 simple） */
+  detail: QuizReviewDetailVm
 }
 
-/** 交卷结果视图：分数 + 对/题数 + 用时（权威计时出自引擎 clock） */
+/** 交卷结果视图：分数 + 对/题数 + 用时（权威计时出自引擎 clock） + 复盘行（错题排前） */
 export interface QuizResultVm {
   /** 分数（百分制取整） */
   score: number
@@ -215,8 +239,10 @@ export interface QuizResultVm {
   durationLabel: string
   /** 结果主行文案（如「50 分 · 答对 2 / 4 题 · 用时 01:05」） */
   line: string
-  /** 结果说明（错题去向 + 测验只记对错） */
+  /** 结果说明（复盘形态说明 + 错题去向 + 测验只记对错） */
   note: string
+  /** 相关速查 mini 的提示行文案（测验按卷解锁语义；复盘内每题 mini 共用） */
+  miniNote: string
   rows: QuizReviewRowVm[]
 }
 
@@ -353,11 +379,13 @@ export interface Engine {
   toggleStepDetail(step: 1 | 2 | 3): AppVm
   /** 解析后推进：下一题或组末小结 */
   nextQuestion(): AppVm
-  /* ---- 测验（08 票：考试体验与交卷判分；组卷跟随近期练习在 09 票） ---- */
+  /* ---- 测验（08 票：考试体验与交卷判分；10 票：复盘讲解；组卷跟随近期练习在 09 票） ---- */
   /** 开一张卷：范围内考频配比组卷（题数档位收卷），连续作答、无提示、不判步骤 */
   startQuiz(): AppVm
   /** 登记一题作答原文（实时驱动答题卡与交卷门禁；空白不算已答；判分只在交卷时发生） */
   setQuizAnswer(index: number, text: string): AppVm
   /** 交卷：全卷统一按规范化口径判分（与练习一致）、只记对/错进错题本、冻结用时并出分 */
   submitQuiz(): AppVm
+  /** 复盘行展开/收起切换（错题默认展开、对题默认收起；按卷内题号寻址，仅交卷后可用） */
+  toggleReviewItem(no: number): AppVm
 }

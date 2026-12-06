@@ -1,12 +1,12 @@
 /**
- * 测验会话（08 票）：考试体验（连续作答、无提示、不判步骤）与交卷统一判分。
+ * 测验会话（08 票考试体验与交卷判分；10 票复盘讲解：错题排前、默认展开、对题简版）。
  * 会话是内存态（刷新即弃）；组卷本票为范围内考频配比（跟随近期练习的加权组卷在 09 票）。
  */
 import type { QuestionRecord } from '../data/types'
 import { gradeFill, shuffle } from './practice'
 import type { ProfileRecords } from './practice'
 import type { Rng } from './types'
-import type { QuizResultVm, QuizSessionVm } from './types'
+import type { QuizResultVm, QuizReviewDetailVm, QuizSessionVm } from './types'
 
 /** 测验会话（属于当前档案，进/删档案即作废） */
 export interface QuizSession {
@@ -20,6 +20,8 @@ export interface QuizSession {
   submittedAt: number | null
   /** 交卷判分结果（顺序同 queue）；交卷前为 null */
   graded: boolean[] | null
+  /** 复盘行展开态（顺序同 queue；交卷时初始化为错题展开、对题收起）；交卷前为 null */
+  reviewOpen: boolean[] | null
 }
 
 /**
@@ -101,23 +103,53 @@ function quizResultVm(quiz: QuizSession): QuizResultVm {
   const total = quiz.queue.length
   const score = Math.round((correct / total) * 100)
   const durationLabel = formatDuration(quiz.submittedAt! - quiz.startedAt)
+  // 错题排在所有对题之前（组内保持卷面顺序；no 保留卷内题号，讲解与答题卡同址）
+  const order = quiz.queue
+    .map((_, i) => i)
+    .sort((a, b) => Number(graded[a]) - Number(graded[b])) // sort 稳定：错/对各自保持卷面顺序
   return {
     score,
     correct,
     total,
     durationLabel,
     line: `${score} 分 · 答对 ${correct} / ${total} 题 · 用时 ${durationLabel}`,
-    note: '错题已按「对 / 错」记入错题本与待重做队列——测验不记步骤错因；错因只在练习模式记录。',
-    rows: quiz.queue.map((q, i) => ({
-      no: i + 1,
-      pre: q.pre,
-      post: q.post,
-      given: q.given,
-      raw: quiz.answers[i] ?? '',
-      answer: q.answer,
-      correct: graded[i]!,
-      verdict: graded[i] ? '✓ 对' : '✗ 错',
-    })),
+    note: '错题默认展开完整讲解（判定线索 → 考点 → 形式，难题带成分图解），对题收起只留对勾、可点开简版；相关速查按题给出（交卷后解锁）。本次错题已按「对 / 错」记入错题本与待重做队列——测验不记步骤错因，错因只在练习模式记录。',
+    miniNote: '本题相关 · 交卷后按卷解锁',
+    rows: order.map((i) => {
+      const q = quiz.queue[i]!
+      const ok = graded[i]!
+      const expanded = quiz.reviewOpen![i]!
+      return {
+        no: i + 1,
+        pre: q.pre,
+        post: q.post,
+        given: q.given,
+        raw: quiz.answers[i] ?? '',
+        answer: q.answer,
+        correct: ok,
+        verdict: ok ? '✓ 对' : '✗ 错',
+        expanded,
+        chevLabel: expanded ? '▴ 收起' : ok ? '▾ 简版' : '▾ 展开',
+        detail: reviewDetailVm(q, ok, quiz.answers[i] ?? ''),
+      }
+    }),
+  }
+}
+
+/** 每题讲解：错题 full（全部要素），对题 simple（考点 + 首条线索）；归因与练习判分同源 */
+function reviewDetailVm(q: QuestionRecord, correct: boolean, raw: string): QuizReviewDetailVm {
+  if (correct) {
+    return { kind: 'simple', point: q.point, clues: q.clues.slice(0, 1), form: null, diagram: null, cheatRefs: q.cheatRefs }
+  }
+  const g = gradeFill(q, raw) // 交卷判分同一口径的归因（wrong 映射 → 默认形式错）
+  return {
+    kind: 'full',
+    point: q.point,
+    clues: q.clues,
+    form: g.correct ? null : { raw, answer: q.answer, wrongText: `${g.attribution.type} · ${g.attribution.rule}` },
+    // 图解档 / 线索档与练习解析同判别式：仅 hard 题带图解
+    diagram: q.hard ? q.diagram ?? null : null,
+    cheatRefs: q.cheatRefs,
   }
 }
 

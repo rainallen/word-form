@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { memoryStorage, seededRng } from './helpers/doubles'
 import { createEngine } from '../src/engine'
 import type { Clock, Engine } from '../src/engine'
-import type { Bank, QuestionRecord } from '../src/data'
+import type { Bank, Diagram, QuestionRecord } from '../src/data'
 import type { MemoryStorage } from './helpers/doubles'
 
 /**
@@ -287,11 +287,14 @@ describe('交卷（submitQuiz）：门禁 + 统一判分 + 出分', () => {
     expect(vm.quiz!.result!.line).toContain('50')
     expect(vm.quiz!.result!.line).toContain('2 / 4')
     expect(vm.quiz!.result!.line).toContain('01:05')
-    // 复盘行：作答原文 vs 正确形式 + 对错标记（错题信息只在交卷后出现）
+    // 复盘行：作答原文 vs 正确形式 + 对错标记（错题信息只在交卷后出现）；
+    // 错题排在所有对题之前（10 票）：no3/no4 错在前、组内保持卷面顺序，no1/no2 对在后
     const rows = vm.quiz!.result!.rows
     expect(rows).toHaveLength(4)
-    expect(rows[0]).toMatchObject({ no: 1, pre: pres[0], raw: '  More   Carefully ', answer: a0.answer, correct: true, verdict: '✓ 对' })
-    expect(rows[2]).toMatchObject({ no: 3, raw: 'zzz', answer: recOf(bank, pres[2]!).answer, correct: false, verdict: '✗ 错' })
+    expect(rows[0]).toMatchObject({ no: 3, raw: 'zzz', answer: recOf(bank, pres[2]!).answer, correct: false, verdict: '✗ 错' })
+    expect(rows[1]).toMatchObject({ no: 4, raw: 'wrongzz', answer: recOf(bank, pres[3]!).answer, correct: false })
+    expect(rows[2]).toMatchObject({ no: 1, pre: pres[0], raw: '  More   Carefully ', answer: a0.answer, correct: true, verdict: '✓ 对' })
+    expect(rows[3]).toMatchObject({ no: 2, correct: true })
     expect(vm.quiz!.result!.note).toContain('错题本')
   })
 
@@ -458,5 +461,152 @@ describe('速查表锁（顶栏按钮：进行中锁定、交卷解锁；两态�
     // 交卷后再开新卷：重新锁定
     engine.startQuiz()
     expect(engine.setQuizAnswer(0, 'x').cheatLocked).toBe(true)
+  })
+})
+
+/* ---- 复盘讲解（10 票）：错题排前、默认展开/收起、完整讲解要素、简版、切换守卫 ---- */
+
+/** 讲解要素专用题库：hard 题带图解与三条线索、wrong 映射可命中；easy 题一条线索 */
+function teachBank(): Bank {
+  const diagram: Diagram = { subj: 'He', link: 'is', blank: 'more carefully', blankLabel: '表语', why: 'WHY-D' }
+  const mk = (id: string, hard: boolean): QuestionRecord => ({
+    ...BASE,
+    id,
+    pre: `${id} `,
+    point: '比较级',
+    pos: '副词',
+    answer: 'more carefully',
+    hard,
+    diagram: hard ? diagram : undefined,
+    clues: hard ? ['线索一', '线索二', '线索三'] : ['唯一线索'],
+    wrong: { carefullier: { type: '形式错', rule: 'RULE-A' } },
+    cheatRefs: [{ g: '形容词', rows: [1] }],
+  })
+  return {
+    questions: [mk('w1', true), mk('w2', false), mk('w3', false), mk('w4', false)],
+    cheat: [],
+    scope: [
+      { g: '形容词', leaves: ['比较级', '最高级'] },
+      { g: '名词', leaves: ['单复数（规则）', '不可数名词'] },
+    ],
+  }
+}
+
+describe('复盘排序与默认态（错题排前、错题展开、对题收起）', () => {
+  it('错题排在所有对题之前（组内卷面顺序、卷内题号保留）；错题默认展开、对题默认收起，chev 文案两态', () => {
+    const bank = pointBank({ 比较级: 4 })
+    for (const seed of [3, 21, 888]) {
+      const { engine } = entered(bank, seed)
+      engine.startQuiz()
+      for (let i = 0; i < 4; i++) engine.setQuizAnswer(i, i % 2 === 0 ? 'more carefully' : 'zzz') // 对错相间
+      const rows = engine.submitQuiz().quiz!.result!.rows
+      expect(rows.map((r) => r.no)).toEqual([2, 4, 1, 3]) // 错（卷面序）→ 对（卷面序）
+      expect(rows.map((r) => r.correct)).toEqual([false, false, true, true])
+      expect(rows.map((r) => r.expanded)).toEqual([true, true, false, false])
+      expect(rows.map((r) => r.chevLabel)).toEqual(['▴ 收起', '▴ 收起', '▾ 简版', '▾ 简版'])
+    }
+  })
+})
+
+describe('复盘行切换（toggleReviewItem）', () => {
+  it('两类行都可点击切换：对题展开出简版文案、错题收起出展开文案，其余行不受影响', () => {
+    const bank = pointBank({ 比较级: 4 })
+    const { engine } = entered(bank)
+    engine.startQuiz()
+    for (let i = 0; i < 4; i++) engine.setQuizAnswer(i, i % 2 === 0 ? 'more carefully' : 'zzz')
+    engine.submitQuiz()
+
+    const openCorrect = engine.toggleReviewItem(1) // 卷内题号 1 = 对题
+    expect(openCorrect.ok).toBe(true)
+    let rows = openCorrect.quiz!.result!.rows
+    expect(rows.find((r) => r.no === 1)).toMatchObject({ expanded: true, chevLabel: '▴ 收起' })
+    expect(rows.find((r) => r.no === 2)!.expanded).toBe(true) // 错题默认展开不动
+
+    const closeWrong = engine.toggleReviewItem(2) // 卷内题号 2 = 错题
+    rows = closeWrong.quiz!.result!.rows
+    expect(rows.find((r) => r.no === 2)).toMatchObject({ expanded: false, chevLabel: '▾ 展开' })
+    expect(rows.find((r) => r.no === 1)!.expanded).toBe(true)
+
+    const back = engine.toggleReviewItem(1) // 再切回：对题收起回到简版文案
+    expect(back.quiz!.result!.rows.find((r) => r.no === 1)).toMatchObject({ expanded: false, chevLabel: '▾ 简版' })
+  })
+
+  it('守卫：无会话 / 未交卷 / 卷外题号（含非整数）拒绝且复盘状态不变', () => {
+    const bank = pointBank({ 比较级: 2 })
+    const { engine } = entered(bank)
+    const none = engine.toggleReviewItem(1)
+    expect(none.ok).toBe(false)
+    expect(none.notice).toContain('测验')
+
+    engine.startQuiz()
+    engine.setQuizAnswer(0, 'zzz')
+    engine.setQuizAnswer(1, 'zzz')
+    const during = engine.toggleReviewItem(1)
+    expect(during.ok).toBe(false)
+    expect(during.notice).toContain('交卷')
+    expect(during.quiz!.result).toBeNull()
+
+    engine.submitQuiz()
+    for (const bad of [0, 3, 1.5]) {
+      const vm = engine.toggleReviewItem(bad)
+      expect(vm.ok).toBe(false)
+      expect(vm.quiz!.result!.rows.every((r) => r.expanded)).toBe(true) // 全错卷默认全展开，拒绝不改变它
+    }
+  })
+})
+
+describe('完整讲解要素（错题 full：线索 → 考点 → 形式与错因 → 图解 → 相关速查）', () => {
+  it('线索全量、考点点名、形式对比、wrong 映射与默认归因两路、hard 题带图解、相关速查引用随题', () => {
+    const bank = teachBank()
+    const { engine } = entered(bank)
+    engine.startQuiz()
+    const questions = engine.setQuizAnswer(0, '').quiz!.questions! // 借一次命令取卷面（不改变判分语义）
+    questions.forEach((_, i) => engine.setQuizAnswer(i, i % 2 === 0 ? 'carefullier' : 'qhqh')) // 映射内 / 映射外各半
+    const rows = engine.submitQuiz().quiz!.result!.rows
+
+    expect(rows).toHaveLength(4)
+    expect(rows.every((r) => !r.correct)).toBe(true)
+    for (const row of rows) {
+      const rec = recOf(bank, row.pre)
+      const d = row.detail
+      expect(d.kind).toBe('full')
+      expect(d.point).toBe('比较级') // 考点标签讲解时才出现
+      expect(d.clues).toEqual(rec.clues) // 线索全量（非首条）
+      expect(d.cheatRefs).toEqual(rec.cheatRefs)
+      expect(d.form).toMatchObject({ raw: row.raw, answer: 'more carefully' })
+      expect(d.form!.wrongText).toContain('形式错')
+      expect(d.form!.wrongText).toContain(row.raw === 'carefullier' ? 'RULE-A' : '比较级') // 映射命中 / 默认归因点名考点
+      expect(d.diagram ? rec.hard : !rec.hard).toBe(true) // 图解只在 hard 题
+      if (rec.hard) expect(d.diagram).toMatchObject({ blank: 'more carefully', why: 'WHY-D' })
+    }
+  })
+
+  it('对题简版：考点 + 首条线索 + 相关速查；不带形式对比与图解（hard 题也一样）', () => {
+    const bank = teachBank()
+    const { engine } = entered(bank)
+    engine.startQuiz()
+    engine.setQuizAnswer(0, '').quiz!.questions!.forEach((_, i) => engine.setQuizAnswer(i, 'more carefully'))
+    const rows = engine.submitQuiz().quiz!.result!.rows
+
+    expect(rows.every((r) => r.correct)).toBe(true)
+    for (const row of rows) {
+      const rec = recOf(bank, row.pre)
+      expect(row.detail).toMatchObject({ kind: 'simple', point: '比较级', form: null, diagram: null })
+      expect(row.detail.clues).toEqual([rec.clues[0]]) // 只取首条
+      expect(row.detail.cheatRefs).toEqual(rec.cheatRefs)
+    }
+  })
+
+  it('结果说明与 mini 提示行成文出自引擎：复盘形态说明 + 错题去向 + 按卷解锁语义', () => {
+    const bank = pointBank({ 比较级: 2 })
+    const { engine } = entered(bank)
+    engine.startQuiz()
+    engine.setQuizAnswer(0, 'zzz')
+    engine.setQuizAnswer(1, 'more carefully')
+    const result = engine.submitQuiz().quiz!.result!
+    expect(result.note).toContain('错题默认展开完整讲解')
+    expect(result.note).toContain('简版')
+    expect(result.note).toContain('错题本') // 错题去向仍在（08 票语义保留）
+    expect(result.miniNote).toContain('交卷后')
   })
 })
