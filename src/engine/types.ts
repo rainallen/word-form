@@ -2,7 +2,7 @@
  * 领域引擎的唯一接缝（spec：架构与技术栈）。
  * 引擎零 DOM 依赖；一切外部能力在构造时注入，测试传内存 storage / 固定 clock / 种子 rng。
  */
-import type { Bank } from '../data/types'
+import type { Bank, Pos, WrongType } from '../data/types'
 import type { BankValidationReport } from './validate'
 
 /** storage 适配器：按键读写（生产 = localStorage，测试 = 内存 map）；keys() 供旧键迁移与档案删除枚举命名空间 */
@@ -66,6 +66,92 @@ export interface ProfileInput {
   av: number
 }
 
+/** 错因四类（spec：判分与错因归因；练习按步骤记错因，测验只记对错）。形式错/拼写错与填空归因同词 */
+export type WrongCause = '词性判错' | '考点判错' | '形式错' | '拼写错'
+
+/** 选项 chip 视图（第 1/2 步共用）：idle 未选 / picked 正确定选（仅已完成步骤才标出）/ missed 错选 */
+export interface PickVm {
+  label: string
+  state: 'idle' | 'picked' | 'missed'
+}
+
+/**
+ * 三步之一的面板视图：active 作答中 / done 已收敛（一行小结，可展开重看）/ ghost 未解锁灰占位线。
+ * 泄底纪律：作答期（state ≠ done）绝不标出正确项；考点/答案只进 done 小结与解析。
+ */
+export interface StepVm {
+  step: 1 | 2 | 3
+  /** '判词性' | '选考点' | '填形式' */
+  name: string
+  state: 'active' | 'done' | 'ghost'
+  /** done 的一行小结（如「选了副词 → 正确：名词」）；其余为 null */
+  summary: { ok: boolean; text: string } | null
+  /** done 步骤的展开重看态（初始收起，toggleStepDetail 切换） */
+  expanded: boolean
+  /** 第 1/2 步选项（active 面板与 done 展开重看渲染；ghost 为 null） */
+  picks: PickVm[] | null
+  /** 第 1 步文字版拦截（最近一次词性错选 + 判定依据；无错选为 null；成分着色形态 06 票） */
+  intercept: { wrongPick: string; why: string } | null
+  /** 第 2 步考点选错的文字线索（有错选才非空；04 票为文字版） */
+  hint: string | null
+  /** 第 3 步最近一次提交（未提交为 null） */
+  lastFill: string | null
+  /** 第 3 步最近一次判错归因（无判错为 null） */
+  fillWrong: { attempt: string; type: WrongType; rule: string } | null
+}
+
+/** 解析视图（resolved 后才出现——考点讲解时才点名，做题界面绝不出现） */
+export interface ExplainVm {
+  /** clean=一次过关（三步无错且首填即对）/ flawed=中途有错最终填对 / failed=看了解析记为错 */
+  outcome: 'clean' | 'flawed' | 'failed'
+  banner: string
+  /** 讲解时才出现的考点标签 */
+  point: string
+  clues: string[]
+  /** 本题错因记录行文案（四类计数） */
+  causeLine: string
+}
+
+/** 作答期题卡视图：只有作答所需字段——考点/答案/难度/线索一律不进（防泄底由类型形状保证） */
+export interface PracticeQuestionVm {
+  /** 组内序号（1 起） */
+  no: number
+  /** 本组题数 */
+  total: number
+  pre: string
+  post: string
+  given: string
+  /** 当前作答步（resolved 后停在 3） */
+  stage: 1 | 2 | 3
+  resolved: boolean
+  /** 解析后在空格里展示的正确形式；作答期为 null（防泄底由类型形状保证） */
+  answer: string | null
+  /** 拦截计数（第 1/2 步错选次数） */
+  intercepts: number
+  /** 步骤栏尾注（如「拦截 2 次 · 全链路对才算过关」） */
+  railNote: string
+  steps: [StepVm, StepVm, StepVm]
+  /** resolved 后的解析；作答期为 null */
+  explain: ExplainVm | null
+  /** resolved 后的推进按钮文案（'下一题' / '本组小结'）；作答期为 null */
+  nextLabel: string | null
+}
+
+/** 组末小结页视图 */
+export interface PracticeSummaryVm {
+  total: number
+  /** 一次过关题数 */
+  clean: number
+  /** 记错题数（进错题本与待重做队列） */
+  flawed: number
+}
+
+/** 练习会话视图：question 与 summary 互斥（组进行中 / 组末小结） */
+export interface PracticeSessionVm {
+  question: PracticeQuestionVm | null
+  summary: PracticeSummaryVm | null
+}
+
 /** 档案命令的返回视图模型：UI 壳所需的一切（导航意图与提示文案也在其中，壳不做派生计算） */
 export interface AppVm {
   /** 命令是否生效（false = 被引擎拒绝，状态未变，notice 说明原因） */
@@ -78,8 +164,10 @@ export interface AppVm {
   current: ProfileCardVm | null
   /** 新建档案编辑器预选的头像色（默认色规则在引擎，壳直接使用） */
   suggestedAv: number
-  /** 命令后的导航意图：'pick' 回选择页、'home' 进首页；null = 原地不动 */
-  nav: 'pick' | 'home' | null
+  /** 练习会话视图（无进行中的练习、或档案切换后为 null） */
+  practice: PracticeSessionVm | null
+  /** 命令后的导航意图：'pick' 回选择页、'home' 进首页、'practice' 进练习页；null = 原地不动 */
+  nav: 'pick' | 'home' | 'practice' | null
   /** 一次性提示（欢迎语 / 操作结果 / 拒绝原因）；null = 无 */
   notice: string | null
 }
@@ -99,4 +187,19 @@ export interface Engine {
   renameProfile(profileId: string, input: ProfileInput): AppVm
   /** 删除档案：清掉其命名空间全部键；最后一个档案不可删 */
   deleteProfile(profileId: string): AppVm
+  /* ---- 练习（04 票：三步作答状态机；抽题本票为全范围简单随机，一轮制在 07） ---- */
+  /** 开一组练习（全范围随机抽题、组内不重复）；导航去练习页 */
+  startPractice(): AppVm
+  /** 第 1 步选词性：错选记拦截（文字版判定依据），对则进第 2 步 */
+  pickPos(pos: Pos): AppVm
+  /** 第 2 步选考点：错选出文字线索，对则进第 3 步 */
+  pickPoint(option: string): AppVm
+  /** 第 3 步提交形式：规范化后与答案全等判对（考试同口径），否则查 wrong 映射归因 */
+  submitFill(text: string): AppVm
+  /** 第 3 步判错后直接看解析：本题记为错并进错题本/待重做队列 */
+  revealAnswer(): AppVm
+  /** 展开/收起已完成步骤的重看内容 */
+  toggleStepDetail(step: 1 | 2 | 3): AppVm
+  /** 解析后推进：下一题或组末小结 */
+  nextQuestion(): AppVm
 }

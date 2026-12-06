@@ -1,0 +1,570 @@
+import { describe, expect, it } from 'vitest'
+import { fixedClock, memoryStorage, seededRng } from './helpers/doubles'
+import { createEngine } from '../src/engine'
+import type { Engine } from '../src/engine'
+import type { Bank, Pos, QuestionRecord } from '../src/data'
+import type { MemoryStorage } from './helpers/doubles'
+
+/**
+ * 04 票引擎接缝测试：练习状态机（三步作答、判分、记档）。
+ * 只发命令、断言返回的视图模型与注入 storage 的副作用（CODING_STANDARDS 测试放置）。
+ * 题库注入手工小题库（哨兵串标记文案），断言不依赖题库内部顺序。
+ */
+
+const T0 = Date.parse('2026-12-06T08:00:00+08:00')
+
+/** 手工题：副词 / 比较级，双词答案 more carefully（覆盖内部空格折叠），wrong 映射含一个 形式错 条目 */
+const T1: QuestionRecord = {
+  id: 't1',
+  pre: 'Lucy draws ',
+  post: ' than Lily.',
+  given: 'carefully',
+  pos: '副词',
+  point: '比较级',
+  pointOptions: ['比较级', '最高级', '形容词变副词', '单复数（规则）'],
+  pointHint: 'HINT-POINT',
+  icptWhy: 'WHY-POS',
+  answer: 'more carefully',
+  wrong: {
+    'much carefully': { type: '形式错', rule: 'RULE-FORM' },
+    'more carefulli': { type: '拼写错', rule: 'RULE-SPELL' },
+  },
+  clues: ['CLUE-1', 'CLUE-2'],
+  cheatRefs: [],
+  parts: [
+    { t: 'Lucy', c: 'subj', label: '主语' },
+    { t: 'draws', c: 'pred', label: '谓语' },
+    { t: '', blank: true, label: '状语位置' },
+    { t: 'than Lily.', c: 'adv', label: '比较状语' },
+  ],
+  hard: false,
+  difficulty: '基础',
+}
+
+/** 手工题二：与 T1 不同考点/词性，供组题推进与小结断言 */
+const T2: QuestionRecord = {
+  ...T1,
+  id: 't2',
+  pre: 'Lucy is one of the best ',
+  post: ' in our class.',
+  given: 'student',
+  pos: '名词',
+  point: '单复数（规则）',
+  pointOptions: ['单复数（规则）', '不可数名词', '比较级', '最高级'],
+  answer: 'students',
+  wrong: {},
+}
+
+const TEST_BANK: Bank = { questions: [T1, T2], cheat: [], scope: [] }
+
+/** 单题库：判分与状态机分支测试用（当前题恒为 T1，消除随机顺序） */
+const SOLO_BANK: Bank = { questions: [T1], cheat: [], scope: [] }
+
+function newEngine(storage: MemoryStorage, bank: Bank = TEST_BANK): Engine {
+  return createEngine({ storage, clock: fixedClock(T0), rng: seededRng(20261206), bank })
+}
+
+/** 已进入档案 p1 的引擎（练习命令的前置） */
+function entered(bank: Bank = TEST_BANK) {
+  const storage = memoryStorage()
+  const engine = newEngine(storage, bank)
+  engine.openApp()
+  engine.createProfile({ name: '小林', av: 0 })
+  engine.selectProfile('p1')
+  return { engine, storage }
+}
+
+describe('开始练习（startPractice）', () => {
+  it('未进入档案时拒绝，不产生练习会话', () => {
+    const storage = memoryStorage()
+    const engine = newEngine(storage)
+    engine.openApp()
+    const vm = engine.startPractice()
+    expect(vm.ok).toBe(false)
+    expect(vm.practice).toBeNull()
+    expect(vm.nav).toBeNull()
+  })
+
+  it('开出一组题：导航去练习页、进度第 1 题、题面来自题库且不含考点/答案', () => {
+    const { engine } = entered()
+    const vm = engine.startPractice()
+    expect(vm.ok).toBe(true)
+    expect(vm.nav).toBe('practice')
+    expect(vm.practice?.summary).toBeNull()
+    const q = vm.practice?.question
+    expect(q).toBeDefined()
+    expect(q!.no).toBe(1)
+    expect(q!.total).toBe(2)
+    expect([T1.pre, T2.pre]).toContain(q!.pre)
+    expect(q!.given).toBe(q!.pre === T1.pre ? T1.given : T2.given)
+    expect(q!.resolved).toBe(false)
+    // 做题界面不泄底：作答期题面 VM 没有考点/答案/难度字段（讲解时才出现）
+    expect(Object.keys(q!).sort()).toEqual([
+      'answer',
+      'explain',
+      'given',
+      'intercepts',
+      'nextLabel',
+      'no',
+      'post',
+      'pre',
+      'railNote',
+      'resolved',
+      'stage',
+      'steps',
+      'total',
+    ])
+    expect(q!.answer).toBeNull()
+    expect(q!.explain).toBeNull()
+  })
+
+  it('注入空题库时拒绝开始，不产生会话', () => {
+    const { engine } = entered({ questions: [], cheat: [], scope: [] })
+    const vm = engine.startPractice()
+    expect(vm.ok).toBe(false)
+    expect(vm.practice).toBeNull()
+  })
+})
+
+/** 当前题对应的题库记录（经题面 pre 对回题库——不触碰引擎内部） */
+function currentRecord(vm: ReturnType<Engine['startPractice']>, bank: Bank = TEST_BANK): QuestionRecord {
+  const q = vm.practice!.question!
+  return bank.questions.find((b) => b.pre === q.pre)!
+}
+
+/** 与当前题词性不同的一个错选项 */
+function wrongPosOf(q: QuestionRecord): Pos {
+  const all: readonly Pos[] = ['名词', '动词', '形容词', '副词', '代词', '数词']
+  return all.find((p) => p !== q.pos)!
+}
+
+describe('第 1 步 · 判词性', () => {
+  it('错选记拦截：计数+1、出文字版判定依据、停在第 1 步、错选项标 missed 而正确项不标', () => {
+    const { engine } = entered()
+    const start = engine.startPractice()
+    const rec = currentRecord(start)
+    const wrong = wrongPosOf(rec)
+
+    const vm = engine.pickPos(wrong)
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.stage).toBe(1)
+    expect(q.resolved).toBe(false)
+    expect(q.intercepts).toBe(1)
+    expect(q.railNote).toContain('拦截 1 次')
+    const s1 = q.steps[0]
+    expect(s1.state).toBe('active')
+    expect(s1.intercept).toEqual({ wrongPick: wrong, why: rec.icptWhy })
+    expect(s1.picks!.find((p) => p.label === wrong)!.state).toBe('missed')
+    expect(s1.picks!.find((p) => p.label === rec.pos)!.state).toBe('idle') // 正确项绝不提前标出
+    expect(q.steps[1].state).toBe('ghost')
+    expect(q.steps[1].picks).toBeNull()
+    expect(q.steps[2].state).toBe('ghost')
+  })
+
+  it('对选进第 2 步：第 1 步收敛为一行小结（正确项此时才标出），第 2 步展开四个考点选项', () => {
+    const { engine } = entered()
+    const rec = currentRecord(engine.startPractice())
+    const vm = engine.pickPos(rec.pos)
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.stage).toBe(2)
+    const s1 = q.steps[0]
+    expect(s1.state).toBe('done')
+    expect(s1.summary).toEqual({ ok: true, text: `词性：${rec.pos}` })
+    expect(s1.picks!.find((p) => p.label === rec.pos)!.state).toBe('picked')
+    const s2 = q.steps[1]
+    expect(s2.state).toBe('active')
+    expect(s2.picks!.map((p) => p.label)).toEqual(rec.pointOptions)
+    expect(s2.picks!.every((p) => p.state === 'idle')).toBe(true) // 考点正确项同样不提前标出
+    expect(q.steps[2].state).toBe('ghost')
+  })
+
+  it('有错选后完成：小结点名错选与正确项（ok=false）', () => {
+    const { engine } = entered()
+    const rec = currentRecord(engine.startPractice())
+    const wrong = wrongPosOf(rec)
+    engine.pickPos(wrong)
+    const vm = engine.pickPos(rec.pos)
+    const s1 = vm.practice!.question!.steps[0]
+    expect(s1.state).toBe('done')
+    expect(s1.summary!.ok).toBe(false)
+    expect(s1.summary!.text).toBe(`选了${wrong} → 正确：${rec.pos}`)
+    expect(s1.intercept).toEqual({ wrongPick: wrong, why: rec.icptWhy }) // 展开重看仍可回看拦截
+    expect(vm.practice!.question!.intercepts).toBe(1)
+  })
+})
+
+describe('第 2 步 · 选考点', () => {
+  it('错选出文字线索并记拦截，停在第 2 步；线索只在错选后出现', () => {
+    const { engine } = entered()
+    const rec = currentRecord(engine.startPractice())
+    engine.pickPos(rec.pos)
+    const wrongOpt = rec.pointOptions.find((o) => o !== rec.point)!
+
+    const vm = engine.pickPoint(wrongOpt)
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.stage).toBe(2)
+    expect(q.intercepts).toBe(1)
+    const s2 = q.steps[1]
+    expect(s2.state).toBe('active')
+    expect(s2.hint).toBe(rec.pointHint)
+    expect(s2.picks!.find((p) => p.label === wrongOpt)!.state).toBe('missed')
+    expect(s2.picks!.find((p) => p.label === rec.point)!.state).toBe('idle')
+  })
+
+  it('对选进第 3 步：第 2 步小结收敛、第 3 步为填空作答面板', () => {
+    const { engine } = entered()
+    const rec = currentRecord(engine.startPractice())
+    engine.pickPos(rec.pos)
+    const vm = engine.pickPoint(rec.point)
+    const q = vm.practice!.question!
+    expect(q.stage).toBe(3)
+    expect(q.steps[1].summary).toEqual({ ok: true, text: `考点：${rec.point}` })
+    const s3 = q.steps[2]
+    expect(s3.state).toBe('active')
+    expect(s3.picks).toBeNull()
+    expect(s3.lastFill).toBeNull()
+    expect(s3.fillWrong).toBeNull()
+  })
+})
+
+describe('状态机守卫（非法命令不改状态）', () => {
+  it('不在对应步骤的作答命令被拒绝：第 1 步时选考点/提交填空、第 2 步时判词性', () => {
+    const { engine } = entered()
+    const rec = currentRecord(engine.startPractice())
+    expect(engine.pickPoint(rec.point).ok).toBe(false)
+    expect(engine.submitFill('x').ok).toBe(false)
+    engine.pickPos(rec.pos)
+    expect(engine.pickPos(rec.pos).ok).toBe(false)
+  })
+
+  it('未答完时的推进/揭示/展开被拒绝：revealAnswer 需先有判错、nextQuestion 需先 resolved', () => {
+    const { engine } = entered()
+    const rec = currentRecord(engine.startPractice())
+    expect(engine.nextQuestion().ok).toBe(false)
+    expect(engine.revealAnswer().ok).toBe(false)
+    engine.pickPos(rec.pos)
+    expect(engine.revealAnswer().ok).toBe(false) // 第 3 步还没到
+    expect(engine.toggleStepDetail(2).ok).toBe(false) // 未完成步骤不可展开重看
+  })
+
+  it('无会话时任何练习命令都被拒绝', () => {
+    const { engine } = entered()
+    expect(engine.pickPos('名词').ok).toBe(false)
+    expect(engine.submitFill('x').ok).toBe(false)
+    expect(engine.nextQuestion().ok).toBe(false)
+  })
+})
+
+describe('第 3 步 · 填形式与判分（与考试同口径）', () => {
+  /** 走到第 3 步（单题库，当前题恒为 T1） */
+  function toStage3(engine: Engine) {
+    const rec = currentRecord(engine.startPractice(), SOLO_BANK)
+    engine.pickPos(rec.pos)
+    engine.pickPoint(rec.point)
+    return rec
+  }
+
+  it('空提交被拒绝且不记任何错因', () => {
+    const { engine } = entered(SOLO_BANK)
+    toStage3(engine)
+    const vm = engine.submitFill('   ')
+    expect(vm.ok).toBe(false)
+    const q = vm.practice!.question!
+    expect(q.steps[2].fillWrong).toBeNull()
+    expect(q.intercepts).toBe(0)
+  })
+
+  it('规范化等价判对：忽略大小写、首尾空格、内部连续空格 → 首填即对 = 一次过关', () => {
+    const { engine } = entered(SOLO_BANK)
+    const rec = toStage3(engine)
+    const vm = engine.submitFill('  More   CAREFULLY  ')
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.resolved).toBe(true)
+    expect(q.explain).toEqual({
+      outcome: 'clean',
+      banner: '一次过关 · 全链路正确，无拦截',
+      point: rec.point,
+      clues: rec.clues,
+      causeLine: '词性判错 ×0 · 考点判错 ×0 · 形式/拼写错 ×0',
+    })
+    expect(q.steps[2].summary).toEqual({ ok: true, text: '形式：more carefully' })
+    expect(q.answer).toBe('more carefully') // 解析后才给出答案
+    expect(q.nextLabel).toBe('本组小结') // 单题组：答完即组末
+    // resolved 后不再受理作答命令
+    expect(engine.submitFill('more carefully').ok).toBe(false)
+  })
+
+  it('判错查 wrong 映射归因：规范化后命中「形式错」点名具体规则，停在第 3 步可再试', () => {
+    const { engine } = entered(SOLO_BANK)
+    toStage3(engine)
+    const vm = engine.submitFill('Much   CAREFULLY') // 规范化 → much carefully，命中映射
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.resolved).toBe(false)
+    expect(q.stage).toBe(3)
+    const s3 = q.steps[2]
+    expect(s3.state).toBe('active')
+    expect(s3.lastFill).toBe('Much   CAREFULLY')
+    expect(s3.fillWrong).toEqual({ attempt: 'Much   CAREFULLY', type: '形式错', rule: 'RULE-FORM' })
+  })
+
+  it('查不到映射默认「形式错」并给通用规则提示（点名考点）', () => {
+    const { engine } = entered(SOLO_BANK)
+    const rec = toStage3(engine)
+    const vm = engine.submitFill('zzz')
+    const s3 = vm.practice!.question!.steps[2]
+    expect(s3.fillWrong!.type).toBe('形式错')
+    expect(s3.fillWrong!.rule).toContain(rec.point)
+  })
+
+  it('其余任何差异判错：改一个字母不行，换正确答案的词序也不行', () => {
+    const { engine } = entered(SOLO_BANK)
+    toStage3(engine)
+    for (const bad of ['more carefullyy', 'carefully more']) {
+      const vm = engine.submitFill(bad)
+      expect(vm.ok).toBe(true)
+      const q = vm.practice!.question!
+      expect(q.resolved).toBe(false)
+      expect(q.steps[2].fillWrong).not.toBeNull()
+    }
+  })
+})
+
+describe('揭示与记档（错题本 / 待重做 / 错因四类按档案持久化）', () => {
+  const RECORDS_KEY = 'wt.p1.records'
+
+  /** 直读持久化的学习记录文档（副作用断言） */
+  function readRecords(storage: MemoryStorage) {
+    const doc = JSON.parse(storage.get(RECORDS_KEY)!) as {
+      schemaVersion: number
+      data: {
+        causes: Record<string, number>
+        wrongbook: Array<{ qid: string; times: number; causes: string[] }>
+        redo: Array<{ qid: string }>
+      }
+    }
+    expect(doc.schemaVersion).toBe(1)
+    return doc.data
+  }
+
+  function toStage3(engine: Engine) {
+    const rec = currentRecord(engine.startPractice(), SOLO_BANK)
+    engine.pickPos(rec.pos)
+    engine.pickPoint(rec.point)
+    return rec
+  }
+
+  it('一次过关不写任何学习记录键（既不计数也不进错题本）', () => {
+    const { engine, storage } = entered(SOLO_BANK)
+    toStage3(engine)
+    engine.submitFill('more carefully')
+    expect(storage.get(RECORDS_KEY)).toBeNull()
+  })
+
+  it('中途错最终对（flawed）：解析点名「最终填对」，错因计数/错题本/待重做一次原子落档', () => {
+    const { engine, storage } = entered(SOLO_BANK)
+    toStage3(engine)
+    engine.submitFill('zzz')
+    const vm = engine.submitFill('more carefully')
+    const q = vm.practice!.question!
+    expect(q.explain!.outcome).toBe('flawed')
+    expect(q.explain!.banner).toContain('最终填对')
+    expect(q.explain!.causeLine).toBe('词性判错 ×0 · 考点判错 ×0 · 形式/拼写错 ×1')
+    expect(q.steps[2].summary!.ok).toBe(false)
+    expect(q.steps[2].summary!.text).toBe('填了zzz → 正确：more carefully')
+
+    const data = readRecords(storage)
+    expect(data.causes).toEqual({ 词性判错: 0, 考点判错: 0, 形式错: 1, 拼写错: 0 })
+    expect(data.wrongbook).toEqual([{ qid: 't1', times: 1, lastAt: T0, causes: ['形式错'] }])
+    expect(data.redo).toEqual([{ qid: 't1', queuedAt: T0 }])
+  })
+
+  it('揭示路径（failed）：记为错并落档；无判错提交时不可揭示', () => {
+    const { engine, storage } = entered(SOLO_BANK)
+    toStage3(engine)
+    expect(engine.revealAnswer().ok).toBe(false) // 没判过错，不给「看解析」出口
+    engine.submitFill('zzz')
+    const vm = engine.revealAnswer()
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.resolved).toBe(true)
+    expect(q.explain!.outcome).toBe('failed')
+    expect(q.explain!.banner).toContain('本题记错')
+    expect(q.steps[2].summary!.text).toBe('填了zzz、（看解析） → 正确：more carefully')
+    const data = readRecords(storage)
+    expect(data.wrongbook).toHaveLength(1)
+    expect(data.redo).toHaveLength(1)
+  })
+
+  it('一题内四类错因按次累计：词性判错×2、考点判错×1、形式错×1、拼写错×1', () => {
+    const { engine, storage } = entered(SOLO_BANK)
+    const rec = currentRecord(engine.startPractice(), SOLO_BANK)
+    const wrong = (['名词', '动词', '形容词', '副词', '代词', '数词'] as const).filter((p) => p !== rec.pos)
+    engine.pickPos(wrong[0])
+    engine.pickPos(wrong[1])
+    engine.pickPos(rec.pos)
+    engine.pickPoint(rec.pointOptions.find((o) => o !== rec.point)!)
+    engine.pickPoint(rec.point)
+    engine.submitFill('much carefully') // 形式错（映射）
+    engine.submitFill('more carefulli') // 拼写错（映射）
+    const vm = engine.revealAnswer()
+    expect(vm.practice!.question!.explain!.causeLine).toBe('词性判错 ×2 · 考点判错 ×1 · 形式/拼写错 ×2')
+
+    const data = readRecords(storage)
+    expect(data.causes).toEqual({ 词性判错: 2, 考点判错: 1, 形式错: 1, 拼写错: 1 })
+    expect(data.wrongbook[0]!.causes).toEqual(['词性判错', '考点判错', '形式错', '拼写错'])
+  })
+
+  it('刷新后仍在：新引擎同 storage 继续练习，计数累计、错题 times 递增、队列不重复入队', () => {
+    const { engine, storage } = entered(SOLO_BANK)
+    toStage3(engine)
+    engine.submitFill('zzz')
+    engine.submitFill('more carefully') // flawed 落档
+
+    // 模拟刷新：新引擎实例读同一 storage，重新进入档案再练一题
+    const engine2 = newEngine(storage)
+    engine2.openApp()
+    engine2.selectProfile('p1')
+    const rec = currentRecord(engine2.startPractice(), SOLO_BANK)
+    engine2.pickPos(rec.pos)
+    engine2.pickPoint(rec.point)
+    engine2.submitFill('zzz')
+    engine2.revealAnswer()
+
+    const data = readRecords(storage)
+    expect(data.causes.形式错).toBe(2) // 跨会话累计
+    expect(data.wrongbook[0]!.times).toBe(2)
+    expect(data.redo).toHaveLength(1) // 同题不重复入队
+  })
+
+  it('档案隔离：p1 的错题记录不出现在 p2 的命名空间', () => {
+    const { engine, storage } = entered(SOLO_BANK)
+    toStage3(engine)
+    engine.submitFill('zzz')
+    engine.revealAnswer()
+    expect(storage.get('wt.p2.records')).toBeNull()
+  })
+})
+
+describe('展开重看与组推进（组末小结 / 再来一组）', () => {
+  /** 走到第 2 步（第 1 步已收敛，可展开重看） */
+  function toStage2(engine: Engine) {
+    const rec = currentRecord(engine.startPractice(), SOLO_BANK)
+    engine.pickPos(rec.pos)
+    return rec
+  }
+
+  it('已完成步骤可展开重看：toggle 只切换该步', () => {
+    const { engine } = entered(SOLO_BANK)
+    toStage2(engine)
+    const vm1 = engine.toggleStepDetail(1)
+    expect(vm1.ok).toBe(true)
+    expect(vm1.practice!.question!.steps[0].expanded).toBe(true)
+    const vm2 = engine.toggleStepDetail(1)
+    expect(vm2.practice!.question!.steps[0].expanded).toBe(false)
+  })
+
+  it('nextQuestion 推进：新题作答轨迹清零、进度 2/2、上一题小结不再出现', () => {
+    const { engine } = entered()
+    const rec1 = currentRecord(engine.startPractice())
+    engine.pickPos(rec1.pos)
+    engine.pickPoint(rec1.point)
+    engine.submitFill(rec1.answer)
+    const vm = engine.nextQuestion()
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.no).toBe(2)
+    expect(q.total).toBe(2)
+    expect(q.stage).toBe(1)
+    expect(q.intercepts).toBe(0)
+    expect(q.steps[0].state).toBe('active')
+    expect(q.steps[0].summary).toBeNull()
+  })
+
+  it('最后一题答完进组末小结：一次过关/记错计数正确；再来一组重开新组', () => {
+    const { engine } = entered()
+    // 第 1 题：一次过关
+    const rec1 = currentRecord(engine.startPractice())
+    engine.pickPos(rec1.pos)
+    engine.pickPoint(rec1.point)
+    expect(engine.submitFill(rec1.answer).practice!.question!.nextLabel).toBe('下一题')
+    engine.nextQuestion()
+    // 第 2 题（末题）：中途错最终对 → 记错；末题的推进按钮是「本组小结」
+    const rec2 = TEST_BANK.questions.find((b) => b.id !== rec1.id)!
+    engine.pickPos(rec2.pos)
+    engine.pickPoint(rec2.point)
+    engine.submitFill('zzz')
+    expect(engine.submitFill(rec2.answer).practice!.question!.nextLabel).toBe('本组小结')
+
+    const vm = engine.nextQuestion()
+    expect(vm.practice!.question).toBeNull()
+    expect(vm.practice!.summary).toEqual({ total: 2, clean: 1, flawed: 1 })
+
+    // 再来一组：重开新组回到第 1 题
+    const again = engine.startPractice()
+    expect(again.ok).toBe(true)
+    expect(again.practice!.question!.no).toBe(1)
+    expect(again.practice!.question!.intercepts).toBe(0)
+  })
+})
+
+describe('抽题不变量与作废', () => {
+  /** n 道互异题的变式题库（同考点同词性，pre 互异） */
+  function variantBank(n: number): Bank {
+    return {
+      questions: Array.from({ length: n }, (_, i) => ({ ...T1, id: `v${i + 1}`, pre: `S${i + 1} ` })),
+      cheat: [],
+      scope: [],
+    }
+  }
+
+  /** 走完一整组（每题走揭示路径最快），返回按作答顺序的题目 id */
+  function driveGroup(storage: MemoryStorage, bank: Bank, seed: number): string[] {
+    const engine = createEngine({ storage, clock: fixedClock(T0), rng: seededRng(seed), bank })
+    engine.openApp()
+    engine.createProfile({ name: '小林', av: 0 })
+    engine.selectProfile('p1')
+    const ids: string[] = []
+    let vm = engine.startPractice()
+    // 上界保险：组题数不会超过题库规模（推进命令若失守，宁可断言失败也不许死循环）
+    for (let guard = 0; guard <= bank.questions.length + 1 && vm.practice?.question; guard++) {
+      const rec = bank.questions.find((b) => b.pre === vm.practice!.question!.pre)!
+      ids.push(rec.id)
+      engine.pickPos(rec.pos)
+      engine.pickPoint(rec.point)
+      engine.submitFill('zzz')
+      vm = engine.revealAnswer()
+      vm = engine.nextQuestion()
+    }
+    return ids
+  }
+
+  it('多种子下：组题数 = min(默认题数, 题库规模)，组内同题不重复', () => {
+    const bank = variantBank(12)
+    for (const seed of [1, 7, 42, 2026, 99991]) {
+      const ids = driveGroup(memoryStorage(), bank, seed)
+      expect(ids).toHaveLength(10) // 默认一组 10 题，题库 12 道 → 取 10
+      expect(new Set(ids).size).toBe(10)
+    }
+  })
+
+  it('题库不足一组时整组更短且全覆盖', () => {
+    const bank = variantBank(3)
+    const ids = driveGroup(memoryStorage(), bank, 5)
+    expect(ids).toHaveLength(3)
+    expect(new Set(ids).size).toBe(3)
+  })
+
+  it('重新进入档案（含重进同一档案）作废进行中的练习会话', () => {
+    const { engine } = entered(SOLO_BANK)
+    const rec = currentRecord(engine.startPractice(), SOLO_BANK)
+    engine.pickPos(rec.pos)
+    const vm = engine.selectProfile('p1')
+    expect(vm.practice).toBeNull()
+    expect(engine.pickPos(rec.pos).ok).toBe(false) // 会话已弃，作答命令一律拒绝
+  })
+})

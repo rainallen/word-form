@@ -1,0 +1,323 @@
+/**
+ * 练习会话（04 票）：三步作答状态机、判分归因、错因记档——全部纯逻辑，零 DOM。
+ * 会话是内存态（刷新即弃）；resolved 时把该题错因与错题记录原子落档（按档案命名空间）。
+ * 抽题本票为全范围简单随机（正式一轮制在 07 票）。
+ */
+import type { Pos, QuestionRecord, WrongType } from '../data/types'
+import { POS } from '../data'
+import { canonicalForm } from './normalize'
+import { profileKey, readDoc, writeDoc } from './persistence'
+import type {
+  ExplainVm,
+  PickVm,
+  PracticeQuestionVm,
+  PracticeSessionVm,
+  PracticeSummaryVm,
+  StorageAdapter,
+  StepVm,
+  WrongCause,
+  Rng,
+} from './types'
+
+/** 每组练习默认题数（spec：默认 10，档位设置在 07 票接入） */
+export const PRACTICE_GROUP_DEFAULT = 10
+
+/** 步骤名（固定三步：判词性 → 选考点 → 填形式） */
+export const STEP_NAMES: Readonly<Record<1 | 2 | 3, string>> = { 1: '判词性', 2: '选考点', 3: '填形式' }
+
+/* ---- 单题作答轨迹（会话态，不持久化） ---- */
+
+/** 第 3 步一次判错提交的归因 */
+export interface FillAttempt {
+  attempt: string
+  type: WrongType
+  rule: string
+}
+
+export interface QuestionProgress {
+  stage: 1 | 2 | 3
+  resolved: boolean
+  /** 走了「直接看解析」 */
+  revealed: boolean
+  posWrongPicks: Pos[]
+  pointWrongPicks: string[]
+  /** 全部判错提交（归因逐次记录，错因计数按类累计） */
+  fills: FillAttempt[]
+  lastFill: string
+  expanded: Record<1 | 2 | 3, boolean>
+}
+
+export function freshProgress(): QuestionProgress {
+  return {
+    stage: 1,
+    resolved: false,
+    revealed: false,
+    posWrongPicks: [],
+    pointWrongPicks: [],
+    fills: [],
+    lastFill: '',
+    expanded: { 1: false, 2: false, 3: false },
+  }
+}
+
+export interface PracticeSession {
+  queue: QuestionRecord[]
+  idx: number
+  /** 当前题作答轨迹；组末小结后为 null */
+  prog: QuestionProgress | null
+  clean: number
+  flawed: number
+}
+
+/** 全范围简单随机抽一组：洗牌后取前 groupCount 题（组内天然不重复；题不足则整组更短） */
+export function drawGroup(questions: QuestionRecord[], rng: Rng, groupCount: number): QuestionRecord[] {
+  const shuffled = [...questions]
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
+  }
+  return shuffled.slice(0, groupCount)
+}
+
+/* ---- 判分与归因（spec：与考试同口径） ---- */
+
+/** 查不到映射时的默认归因（形式错 + 通用规则提示） */
+export function defaultFillWrong(point: string): { type: WrongType; rule: string } {
+  return {
+    type: '形式错',
+    rule: `对照第 2 步的考点「${point}」：变形规则没套对，可在解析的线索清单里逐条核对。`,
+  }
+}
+
+/* ---- 错因记档与错题数据（按档案持久化；11 票在此之上长出重做语义） ---- */
+
+/** 错题本条目（双维度视图在 11 票；这里只落数据） */
+export interface WrongRecord {
+  qid: string
+  /** 累计记错次数 */
+  times: number
+  /** 最近记错时间（ms） */
+  lastAt: number
+  /** 最近一次记错的错因（可多条） */
+  causes: WrongCause[]
+}
+
+/** 待重做队列项（隔天可做/变式优先/再错排最前在 11 票） */
+export interface RedoItem {
+  qid: string
+  queuedAt: number
+}
+
+/** 档案学习记录（wt.<id>.records 一份文档原子读写） */
+export interface ProfileRecords {
+  /** 错因四类累计计数 */
+  causes: Record<WrongCause, number>
+  wrongbook: WrongRecord[]
+  redo: RedoItem[]
+}
+
+const RECORDS_LEAF = 'records'
+
+export function emptyRecords(): ProfileRecords {
+  return {
+    causes: { 词性判错: 0, 考点判错: 0, 形式错: 0, 拼写错: 0 },
+    wrongbook: [],
+    redo: [],
+  }
+}
+
+/** 读档案学习记录：缺键/损坏 → 空记录（含全部四类零值计数） */
+export function loadRecords(storage: StorageAdapter, profileId: string): ProfileRecords {
+  const doc = readDoc<ProfileRecords>(storage, profileKey(profileId, RECORDS_LEAF))
+  if (!doc) return emptyRecords()
+  return { ...emptyRecords(), ...doc, causes: { ...emptyRecords().causes, ...doc.causes } }
+}
+
+export function saveRecords(storage: StorageAdapter, profileId: string, records: ProfileRecords): void {
+  writeDoc(storage, profileKey(profileId, RECORDS_LEAF), records)
+}
+
+/**
+ * 一题 resolved 时落档（唯一写点，原子）：错因四类计数累计、错题本 upsert、待重做入队。
+ * clean（一次过关）不产生任何记录；flawed/failed 记入错题本与队列。
+ */
+export function commitResolution(
+  records: ProfileRecords,
+  q: QuestionRecord,
+  prog: QuestionProgress,
+  now: number,
+): ProfileRecords {
+  const causes: WrongCause[] = []
+  if (prog.posWrongPicks.length > 0) {
+    records.causes.词性判错 += prog.posWrongPicks.length
+    causes.push('词性判错')
+  }
+  if (prog.pointWrongPicks.length > 0) {
+    records.causes.考点判错 += prog.pointWrongPicks.length
+    causes.push('考点判错')
+  }
+  for (const f of prog.fills) {
+    records.causes[f.type] += 1
+    if (!causes.includes(f.type)) causes.push(f.type)
+  }
+  if (prog.revealed || prog.fills.length > 0 || prog.posWrongPicks.length > 0 || prog.pointWrongPicks.length > 0) {
+    const existing = records.wrongbook.find((w) => w.qid === q.id)
+    if (existing) {
+      existing.times += 1
+      existing.lastAt = now
+      existing.causes = causes
+    } else {
+      records.wrongbook.push({ qid: q.id, times: 1, lastAt: now, causes })
+    }
+    if (!records.redo.some((r) => r.qid === q.id)) {
+      records.redo.push({ qid: q.id, queuedAt: now })
+    }
+  }
+  return records
+}
+
+/** 一次过关 = 三步均无错选且未揭示（首填即对由 resolved 且 fills 为空保证） */
+export function isCleanPass(prog: QuestionProgress): boolean {
+  return (
+    !prog.revealed &&
+    prog.posWrongPicks.length === 0 &&
+    prog.pointWrongPicks.length === 0 &&
+    prog.fills.length === 0
+  )
+}
+
+/* ---- 视图模型（引擎唯一出口形状；壳零派生计算） ---- */
+
+function pickStates(
+  options: readonly string[],
+  correct: string,
+  wrongPicks: readonly string[],
+  settled: boolean,
+): PickVm[] {
+  return options.map((label) => ({
+    label,
+    state: wrongPicks.includes(label) ? 'missed' : settled && label === correct ? 'picked' : 'idle',
+  }))
+}
+
+function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): StepVm {
+  const done = prog.resolved || step < prog.stage
+  const state: StepVm['state'] = done ? 'done' : step === prog.stage ? 'active' : 'ghost'
+  const base = { step, name: STEP_NAMES[step], state, expanded: prog.expanded[step] }
+  if (!done) {
+    const active = state === 'active'
+    return {
+      ...base,
+      summary: null,
+      picks: !active
+        ? null
+        : step === 1
+          ? pickStates(POS, q.pos, prog.posWrongPicks, false)
+          : step === 2
+            ? pickStates(q.pointOptions, q.point, prog.pointWrongPicks, false)
+            : null,
+      intercept: step === 1 && active && prog.posWrongPicks.length > 0
+        ? { wrongPick: prog.posWrongPicks[prog.posWrongPicks.length - 1]!, why: q.icptWhy }
+        : null,
+      hint: step === 2 && active && prog.pointWrongPicks.length > 0 ? q.pointHint : null,
+      lastFill: step === 3 ? prog.lastFill || null : null,
+      fillWrong: step === 3 && active && prog.fills.length > 0 ? prog.fills[prog.fills.length - 1]! : null,
+    }
+  }
+  const lastFill = prog.fills[prog.fills.length - 1]
+  const summary =
+    step === 1
+      ? {
+          ok: prog.posWrongPicks.length === 0,
+          text:
+            prog.posWrongPicks.length === 0
+              ? `词性：${q.pos}`
+              : `选了${prog.posWrongPicks.join('、')} → 正确：${q.pos}`,
+        }
+      : step === 2
+        ? {
+            ok: prog.pointWrongPicks.length === 0,
+            text:
+              prog.pointWrongPicks.length === 0
+                ? `考点：${q.point}`
+                : `选了${prog.pointWrongPicks.join('、')} → 正确：${q.point}`,
+            }
+        : {
+            ok: prog.fills.length === 0 && !prog.revealed,
+            text:
+              prog.fills.length === 0 && !prog.revealed
+                ? `形式：${q.answer}`
+                : `填了${[...prog.fills.map((f) => f.attempt), ...(prog.revealed ? ['（看解析）'] : [])].join('、')} → 正确：${q.answer}`,
+          }
+  return {
+    ...base,
+    summary,
+    picks:
+      step === 1
+        ? pickStates(POS, q.pos, prog.posWrongPicks, true)
+        : step === 2
+          ? pickStates(q.pointOptions, q.point, prog.pointWrongPicks, true)
+          : null,
+    intercept: step === 1 && prog.posWrongPicks.length > 0
+      ? { wrongPick: prog.posWrongPicks[prog.posWrongPicks.length - 1]!, why: q.icptWhy }
+      : null,
+    hint: step === 2 && prog.pointWrongPicks.length > 0 ? q.pointHint : null,
+    lastFill: step === 3 ? prog.lastFill || null : null,
+    fillWrong: step === 3 && prog.fills.length > 0 ? lastFill! : null,
+  }
+}
+
+function explainVm(q: QuestionRecord, prog: QuestionProgress): ExplainVm {
+  const clean = isCleanPass(prog)
+  const outcome: ExplainVm['outcome'] = clean ? 'clean' : prog.revealed ? 'failed' : 'flawed'
+  const banner = clean
+    ? '一次过关 · 全链路正确，无拦截'
+    : outcome === 'flawed'
+      ? '最终填对 · 中途错因已记入错题本'
+      : '本题记错 · 已进错题本与待重做队列'
+  const causeLine = `词性判错 ×${prog.posWrongPicks.length} · 考点判错 ×${prog.pointWrongPicks.length} · 形式/拼写错 ×${prog.fills.length}`
+  return { outcome, banner, point: q.point, clues: q.clues, causeLine }
+}
+
+export function questionVm(session: PracticeSession): PracticeQuestionVm | null {
+  if (session.prog === null) return null
+  const q = session.queue[session.idx]!
+  const prog = session.prog
+  return {
+    no: session.idx + 1,
+    total: session.queue.length,
+    pre: q.pre,
+    post: q.post,
+    given: q.given,
+    stage: prog.stage,
+    resolved: prog.resolved,
+    /** 解析后空格里展示的正确形式；作答期为 null（防泄底由类型形状保证） */
+    answer: prog.resolved ? q.answer : null,
+    intercepts: prog.posWrongPicks.length + prog.pointWrongPicks.length,
+    railNote: `拦截 ${prog.posWrongPicks.length + prog.pointWrongPicks.length} 次 · 全链路对才算过关`,
+    steps: [stepVm(1, q, prog), stepVm(2, q, prog), stepVm(3, q, prog)],
+    explain: prog.resolved ? explainVm(q, prog) : null,
+    nextLabel: prog.resolved ? (session.idx < session.queue.length - 1 ? '下一题' : '本组小结') : null,
+  }
+}
+
+export function sessionVm(session: PracticeSession | null): PracticeSessionVm | null {
+  if (!session) return null
+  const question = questionVm(session)
+  if (question) return { question, summary: null }
+  const summary: PracticeSummaryVm = { total: session.queue.length, clean: session.clean, flawed: session.flawed }
+  return { question: null, summary }
+}
+
+/* ---- 判分（规范化 + wrong 映射归因；练习与测验同口径） ---- */
+
+export function gradeFill(
+  q: QuestionRecord,
+  raw: string,
+): { correct: true } | { correct: false; attribution: { type: WrongType; rule: string }; attempt: string } {
+  const attempt = raw.trim()
+  const v = canonicalForm(attempt)
+  if (v === canonicalForm(q.answer)) return { correct: true }
+  const mapped = q.wrong[v]
+  return { correct: false, attribution: mapped ?? defaultFillWrong(q.point), attempt }
+}

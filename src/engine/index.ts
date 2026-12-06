@@ -13,6 +13,18 @@ import {
   type ProfileIndex,
 } from './profiles'
 import { PROFILES_KEY, legacyKeys } from './persistence'
+import {
+  PRACTICE_GROUP_DEFAULT,
+  commitResolution,
+  drawGroup,
+  freshProgress,
+  gradeFill,
+  isCleanPass,
+  loadRecords,
+  saveRecords,
+  sessionVm,
+  type PracticeSession,
+} from './practice'
 
 export type {
   Engine,
@@ -25,8 +37,24 @@ export type {
   ProfileCardVm,
   ProfileInput,
   ProfileRecord,
+  ExplainVm,
+  PickVm,
+  PracticeQuestionVm,
+  PracticeSessionVm,
+  PracticeSummaryVm,
+  StepVm,
+  WrongCause,
 } from './types'
 export type { BankIssue, BankValidationReport } from './validate'
+export type {
+  FillAttempt,
+  PracticeSession as PracticeSessionState,
+  ProfileRecords,
+  QuestionProgress,
+  RedoItem,
+  WrongRecord,
+} from './practice'
+export { PRACTICE_GROUP_DEFAULT } from './practice'
 
 /** 头像色档位数（spec：档案字段——头像色 5 色）；壳渲染选色器同用此值 */
 export const AVATAR_COLORS = 5
@@ -46,6 +74,8 @@ export function createEngine(deps: EngineDeps): Engine {
     profiles: [],
     currentProfileId: null,
   }
+  /** 练习会话（内存态，不持久化）：属于当前档案，进/删档案即作废 */
+  let session: PracticeSession | null = null
 
   /**
    * 引导（幂等）：载入档案索引；仅当索引键完全不存在且检测到旧单档案键时迁移。
@@ -102,6 +132,7 @@ export function createEngine(deps: EngineDeps): Engine {
           : null,
       current: currentRecord ? cardOf(currentRecord) : null,
       suggestedAv: state.profiles.length % AVATAR_COLORS,
+      practice: sessionVm(session),
       nav: opts.nav ?? null,
       notice: opts.notice ?? null,
     }
@@ -110,6 +141,29 @@ export function createEngine(deps: EngineDeps): Engine {
   /** 拒绝：状态不变，notice 说明原因 */
   function reject(notice: string): AppVm {
     return buildVm({ ok: false, notice })
+  }
+
+  /**
+   * 当前题 resolved：结算一次过关 / 记错，并把该题错因与错题记录
+   * 原子落档到当前档案命名空间（wt.<id>.records，唯一写点）。
+   */
+  function resolveCurrent(revealed: boolean): void {
+    const prog = session!.prog!
+    prog.resolved = true
+    prog.revealed = revealed
+    const q = session!.queue[session!.idx]!
+    if (isCleanPass(prog)) {
+      session!.clean += 1 // 一次过关：不产生任何记录
+      return
+    }
+    session!.flawed += 1
+    const records = commitResolution(
+      loadRecords(storage, state.currentProfileId!),
+      q,
+      prog,
+      deps.clock.now(),
+    )
+    saveRecords(storage, state.currentProfileId!, records)
   }
 
   /** 档案输入校验（引擎是唯一权威）：名字去空白、1~8 字；头像色 0~4 整数 */
@@ -137,6 +191,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const record = byId(profileId)
       if (!record) return reject('档案不存在，请重新选择')
       state.currentProfileId = record.id
+      session = null // 会话随档案作废：进档案总是全新开始
       return buildVm({
         ok: true,
         nav: 'home',
@@ -181,12 +236,95 @@ export function createEngine(deps: EngineDeps): Engine {
       if (index) saveIndex(storage, { ids: index.ids.filter((id) => id !== profileId), seq: index.seq })
       state.profiles = state.profiles.filter((p) => p.id !== profileId)
       const wasCurrent = state.currentProfileId === profileId
-      if (wasCurrent) state.currentProfileId = null
+      if (wasCurrent) {
+        state.currentProfileId = null
+        session = null
+      }
       return buildVm(
         wasCurrent
           ? { ok: true, nav: 'pick', notice: '档案已删除；请重新选择档案进入' }
           : { ok: true, notice: `已删除档案【${record.name}】` },
       )
+    },
+
+    startPractice() {
+      ensureBoot()
+      if (!state.currentProfileId) return reject('先在选择页进入你的档案，再开始练习')
+      if (bank.questions.length === 0) return reject('题库里还没有题，无法开始练习')
+      session = {
+        queue: drawGroup(bank.questions, deps.rng, PRACTICE_GROUP_DEFAULT),
+        idx: 0,
+        prog: freshProgress(),
+        clean: 0,
+        flawed: 0,
+      }
+      return buildVm({ ok: true, nav: 'practice' })
+    },
+
+    pickPos(pos) {
+      if (!session?.prog || session.prog.resolved || session.prog.stage !== 1) {
+        return reject('现在不在第 1 步')
+      }
+      const q = session.queue[session.idx]!
+      if (pos !== q.pos) {
+        session.prog.posWrongPicks.push(pos) // 错选记拦截（记档在先，提示在后）
+      } else {
+        session.prog.stage = 2
+      }
+      return buildVm({ ok: true })
+    },
+    pickPoint(option) {
+      if (!session?.prog || session.prog.resolved || session.prog.stage !== 2) {
+        return reject('现在不在第 2 步')
+      }
+      const q = session.queue[session.idx]!
+      if (option !== q.point) {
+        session.prog.pointWrongPicks.push(option)
+      } else {
+        session.prog.stage = 3
+      }
+      return buildVm({ ok: true })
+    },
+    submitFill(text) {
+      if (!session?.prog || session.prog.resolved || session.prog.stage !== 3) {
+        return reject('现在不在第 3 步')
+      }
+      if (!text.trim()) return reject('先填一个形式再提交')
+      const q = session.queue[session.idx]!
+      const result = gradeFill(q, text)
+      const prog = session.prog
+      prog.lastFill = result.correct ? text.trim() : result.attempt
+      if (result.correct) {
+        resolveCurrent(false)
+      } else {
+        prog.fills.push({ attempt: result.attempt, ...result.attribution })
+      }
+      return buildVm({ ok: true })
+    },
+    revealAnswer() {
+      if (!session?.prog || session.prog.resolved || session.prog.stage !== 3) {
+        return reject('现在不能看解析')
+      }
+      if (session.prog.fills.length === 0) {
+        return reject('先提交一次答案，判错后可以再试或看解析')
+      }
+      resolveCurrent(true) // 直接看解析：本题记为错
+      return buildVm({ ok: true })
+    },
+    toggleStepDetail(step) {
+      const prog = session?.prog
+      if (!prog || !(prog.resolved || step < prog.stage)) {
+        return reject('这一步还不能展开重看')
+      }
+      prog.expanded[step] = !prog.expanded[step]
+      return buildVm({ ok: true })
+    },
+    nextQuestion() {
+      if (!session || session.prog === null) return reject('先答完这道题')
+      if (!session.prog.resolved) return reject('先答完这道题')
+      session.idx += 1
+      session.prog = session.idx < session.queue.length ? freshProgress() : null // 越过末题 → 组末小结
+      return buildVm({ ok: true })
     },
   }
 }

@@ -1,12 +1,13 @@
 /**
- * UI 壳冒烟（03 票弹窗 bug 后沉淀；15 票在此之上加全流程冒烟）。
+ * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；15 票在此之上加测验与断网终验）。
  *
  * 用法：npm run build && npm run test:smoke
  * 前置：本机装有 Edge 或 Chrome（playwright-core 经 channel 驱动系统浏览器，不下载浏览器）。
  *
  * 断言的是壳层机制，不承接业务断言（那是引擎测试的职责）：
  * 加载即选择页、全部弹层加载时不可见（display 压过 [hidden] 的 bug 类）、
- * 建档后编辑器关闭、取消/Esc 关闭、进入档案显示欢迎语、chip 回选择页、重载仍从选择页开始。
+ * 建档后编辑器关闭、取消/Esc 关闭、进入档案显示欢迎语、chip 回选择页、重载仍从选择页开始；
+ * 练习闭环靠「点到对为止」驱动（不预知题目——正确项的判定在引擎，壳不泄底）。
  */
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -104,7 +105,41 @@ try {
   await page.click('#chip')
   await check('chip 回到选择页', await page.isVisible('#view-pick'))
 
-  // 6. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在
+  // 6. 练习三步闭环（04 票）：开始 → 判词性 → 选考点 → 判错 → 看解析 → 下一题
+  await page.click('.profile-card') // 重新进入档案
+  await page.waitForTimeout(200)
+  await page.click('[data-view="view-practice"]')
+  await check('练习页显示开始入口', await page.isVisible('#p-start'))
+  await page.click('#p-start')
+  await check('题卡出现（三步引导）', await page.isVisible('#p-body .q-card'))
+  await check('作答期不出现考点标签', !(await page.isVisible('#p-body .tag.kp')))
+
+  // 第 1 步：点词性 chip 直到推进（错选出拦截卡并禁用该 chip；对选收敛进第 2 步）
+  for (let i = 0; i < 6 && !(await page.isVisible('#p-body .optlist')); i++) {
+    await page.locator('#p-body .chip[data-pos]:not([disabled])').first().click()
+  }
+  await check('第 1 步过后第 2 步考点选项出现', await page.isVisible('#p-body .optlist'))
+  await check('已完成第 1 步收敛为一行小结', await page.isVisible('#p-body .step-line'))
+
+  // 第 2 步：点考点选项直到填空出现
+  for (let i = 0; i < 4 && !(await page.isVisible('#p-fill')); i++) {
+    await page.locator('#p-body .opt[data-point]:not([disabled])').first().click()
+  }
+  await check('第 2 步过后填空输入出现', await page.isVisible('#p-fill'))
+
+  // 第 3 步：先判错（zzz 必错），再走「直接看解析」
+  await page.fill('#p-fill', 'zzz')
+  await page.click('#p-submit')
+  await check('判错横幅出现', await page.isVisible('#p-body .banner.bad'))
+  await check('再试一次 / 看解析出口出现', (await page.isVisible('#p-retry')) && (await page.isVisible('#p-reveal')))
+  await page.click('#p-reveal')
+  await check('解析出现并点名考点（讲解时才留）', await page.isVisible('#p-body .tag.kp'))
+  const blankText = (await page.textContent('#p-body .blank')) ?? ''
+  await check('解析后空格展示正确形式', blankText.trim().length > 0)
+  await page.click('#p-next')
+  await check('推进到下一题', await page.isVisible('#p-body .q-meta:has-text("第 2 题")'))
+
+  // 7. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })
   await check('重载仍从选择页开始', await page.isVisible('#view-pick'))
   await check('重载后档案仍在', await page.isVisible('.profile-card:has-text("小林")'))

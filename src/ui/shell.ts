@@ -2,7 +2,8 @@
  * UI 壳（spec：哑层）——只做视图渲染与事件转发：渲染引擎命令返回的视图模型、
  * 把界面事件转成引擎命令；不含任何业务规则（校验/拒绝原因/导航意图/提示文案都在引擎）。
  */
-import type { AppVm, Engine, ProfileCardVm } from '../engine'
+import type { AppVm, Engine, PracticeQuestionVm, ProfileCardVm, StepVm } from '../engine'
+import type { Pos } from '../data'
 import { AVATAR_COLORS, NAME_MAX } from '../engine'
 
 /** 视图 id 沿用原型约定（view-pick/home/practice/…），档案选择屏为整屏独立态 */
@@ -83,13 +84,161 @@ function renderProfileRows(vm: AppVm): void {
     .join('')
 }
 
+/* ---- 练习视图（04 票）：全部从 vm.practice 渲染，壳不做派生计算 ---- */
+
+const VIEW_PRACTICE = 'view-practice'
+
+function interceptHtml(i: { wrongPick: string; why: string }): string {
+  // why 是题库数据里的受信 HTML（校验器把关），按原样呈现
+  return `<div class="icpt">
+    <div class="icpt-head"><span class="hint-tag">拦截 · 判词性</span>
+      <span>「${esc(i.wrongPick)}」不对——再选一次</span></div>
+    <p class="icpt-why"><b>判定依据：</b>${i.why}</p>
+    <span class="note">依据只说到成分位置为止，「成分 → 词性」这一跳留给你自己完成；这次错选已经记档。</span>
+  </div>`
+}
+
+function hintHtml(hint: string): string {
+  return `<div class="hint"><span class="hint-tag">拦截提示</span><span>${esc(hint)}</span></div>`
+}
+
+function wrongboxHtml(w: { attempt: string; type: string; rule: string }): string {
+  return `<div class="banner bad">判错 · 错因：${esc(w.type)}<span class="w">判分与考试一致，本题先按错记录</span></div>
+  <div class="attr"><span class="at-tag">规则点名：</span>${esc(w.rule)}</div>
+  <div class="attr-row"><button class="btn mini" id="p-retry">再试一次</button>
+    <button class="btn mini" id="p-reveal">直接看解析（记为错）</button></div>`
+}
+
+/** 选项（第 1 步 .chip 行内 / 第 2 步 .opt 列表）：locked = 已完成步骤的重看（全部禁用、正确项标出） */
+function pickHtml(p: { label: string; state: string }, kind: 'pos' | 'point', locked: boolean): string {
+  const disabled = locked || p.state === 'missed'
+  const cls = `${kind === 'pos' ? 'chip' : 'opt'} ${p.state}`
+  const attr = kind === 'pos' ? `data-pos="${esc(p.label)}"` : `data-point="${esc(p.label)}"`
+  return `<button type="button" class="${cls}" ${attr}${disabled ? ' disabled' : ''}>${esc(p.label)}</button>`
+}
+
+function stepHtml(s: StepVm): string {
+  if (s.state === 'ghost') return '<div class="step-slot" aria-hidden="true"></div>'
+  const detailInner =
+    s.step === 1
+      ? `<div class="chiprow">${s.picks!.map((p) => pickHtml(p, 'pos', true)).join('')}</div>${s.intercept ? interceptHtml(s.intercept) : ''}`
+      : s.step === 2
+        ? `<div class="optlist">${s.picks!.map((p) => pickHtml(p, 'point', true)).join('')}</div>${s.hint ? hintHtml(s.hint) : ''}`
+        : `<div class="fillrow"><input class="fill" value="${esc(s.lastFill ?? '')}" disabled readonly>
+            <span class="note">判分与考试一致，其余差异判错</span></div>${s.fillWrong ? wrongboxHtml(s.fillWrong) : ''}`
+  if (s.state === 'active') {
+    const label = `第 ${s.step} 步 · ${s.name}`
+    if (s.step === 1) {
+      return `<div class="step-panel unfold">
+        <div class="step-label">${label} <span class="hint-where">—— 空格处需要什么词性？</span></div>
+        <div class="chiprow">${s.picks!.map((p) => pickHtml(p, 'pos', false)).join('')}</div>
+        ${s.intercept ? interceptHtml(s.intercept) : ''}
+      </div>`
+    }
+    if (s.step === 2) {
+      return `<div class="step-panel unfold">
+        <div class="step-label">${label} <span class="hint-where">—— 你依据哪条线索？</span></div>
+        <div class="optlist">${s.picks!.map((p) => pickHtml(p, 'point', false)).join('')}</div>
+        ${s.hint ? hintHtml(s.hint) : ''}
+      </div>`
+    }
+    return `<div class="step-panel unfold">
+      <div class="step-label">${label} <span class="hint-where">—— 注意拼写规则：变 y 为 i、双写、不规则变化</span></div>
+      <div class="fillrow"><input class="fill" id="p-fill" autocomplete="off" spellcheck="false" placeholder="填适当形式" value="${esc(s.lastFill ?? '')}">
+        <button type="button" class="btn primary" id="p-submit">提交答案</button>
+        <span class="note">判分与考试一致：忽略首尾空格与大小写，其余差异判错</span></div>
+      ${s.fillWrong ? wrongboxHtml(s.fillWrong) : ''}
+    </div>`
+  }
+  // done：收敛为一行小结，可展开重看
+  const sum = s.summary!
+  return `<div class="step-done">
+    <button type="button" class="step-line ${sum.ok ? 'ok' : 'bad'}" data-step="${s.step}" aria-expanded="${s.expanded}">
+      <span class="sl-mark">${sum.ok ? '✓' : '✗'}</span>
+      <span class="sl-text">${esc(sum.text)}</span>
+      <span class="sl-step">第 ${s.step} 步 · ${s.name}</span>
+      <span class="sl-chev">${s.expanded ? '▴ 收起' : '▾ 展开'}</span>
+    </button>
+    <div class="step-detail" ${s.expanded ? '' : 'hidden'}>${detailInner}</div>
+  </div>`
+}
+
+function explainHtml(q: PracticeQuestionVm): string {
+  const e = q.explain!
+  const bannerCls = e.outcome === 'failed' ? 'bad' : 'ok'
+  return `<div class="banner ${bannerCls}">${esc(e.banner)}</div>
+  <div class="explain">
+    <div class="explain-head"><b>解析</b><span class="tag kp">${esc(e.point)}</span>
+      <span class="note">考点：做题时藏、讲解时留</span></div>
+    <ul class="clues">${e.clues.map((c, i) => `<li data-n="${i + 1}">${esc(c)}</li>`).join('')}</ul>
+    <div class="err-log">本次错因记录：<b>${esc(e.causeLine)}</b>（练习按步骤记错因；测验只记对错）</div>
+    <div class="next-row"><button type="button" class="btn primary" id="p-next">${esc(q.nextLabel ?? '下一题')}</button></div>
+  </div>`
+}
+
+function questionHtml(q: PracticeQuestionVm): string {
+  const blank = q.answer ? `<span class="blank">${esc(q.answer)}</span>` : '<span class="blank">&nbsp;</span>'
+  const rail = q.steps
+    .map((s) =>
+      s.state === 'done'
+        ? `<li class="done"><span class="sr-dot">✓</span>${s.name}</li>`
+        : s.state === 'active'
+          ? `<li class="current"><span class="sr-dot">${s.step}</span>${s.name}</li>`
+          : `<li class="ghost"><span class="sr-dot">${s.step}</span></li>`,
+    )
+    .join('<li class="sr-arrow" aria-hidden="true">→</li>')
+  return `<article class="card q-card">
+    <div class="q-meta"><span class="idx">第 ${q.no} 题</span><span class="tag neutral">练习 · 三步引导 · 每步拦截</span></div>
+    <div class="sentence">${esc(q.pre)}${blank}${esc(q.post)}<span class="given">所给词 ${esc(q.given)}（原形）</span></div>
+    <ol class="steprail">${rail}<li class="sr-note">${esc(q.railNote)}</li></ol>
+    ${q.steps.map(stepHtml).join('')}
+    ${q.resolved && q.explain ? explainHtml(q) : ''}
+  </article>`
+}
+
+function renderPractice(vm: AppVm): void {
+  const body = $('p-body')
+  const progress = $('p-progress')
+  const p = vm.practice
+  if (!p) {
+    progress.innerHTML = ''
+    body.innerHTML = `<div class="card empty">
+      <h3>开始一组练习</h3>
+      <p class="sub">三步作答：判词性 → 选考点 → 填形式。从全部考点随机抽题、组内不重复；错题自动进错题本与待重做队列。</p>
+      <div class="next-row"><button type="button" class="btn primary" id="p-start">开始练习</button></div>
+    </div>`
+    return
+  }
+  if (p.summary) {
+    progress.innerHTML = ''
+    body.innerHTML = `<div class="card done-card">
+      <h3>这一组练完了</h3>
+      <p class="sub">共 ${p.summary.total} 题：一次过关 ${p.summary.clean} 题、记错 ${p.summary.flawed} 题。记错的题已进错题本与待重做队列（隔天可重做）。</p>
+      <div class="next-row"><button type="button" class="btn primary" id="p-again">再来一组</button></div>
+    </div>`
+    return
+  }
+  const q = p.question!
+  progress.innerHTML = `第 <b>${q.no}</b> / ${q.total} 题<span class="note">全范围随机 · 题卡不显示考点 / 难度</span>`
+  body.innerHTML = questionHtml(q)
+  // 第 3 步作答中：焦点落在填空输入；解析出现：滚动到结果区
+  if (!q.resolved && q.stage === 3) {
+    const fill = document.getElementById('p-fill') as HTMLInputElement | null
+    fill?.focus()
+  } else if (q.resolved) {
+    document.querySelector('#p-body .banner')?.scrollIntoView({ block: 'nearest' })
+  }
+}
+
 /** 应用一份视图模型：重渲染 + 导航意图 + 一次性提示 */
 function applyVm(vm: AppVm): void {
   renderPick(vm)
   renderChip(vm)
   renderProfileRows(vm)
+  renderPractice(vm)
   if (vm.nav === 'pick') showView(VIEW_PICK)
   else if (vm.nav === 'home') showView(VIEW_HOME)
+  else if (vm.nav === 'practice') showView(VIEW_PRACTICE)
   if (vm.notice) toast(vm.notice)
 }
 
@@ -205,6 +354,52 @@ export function initShell(engine: Engine): void {
           },
         }),
     })
+  })
+
+  // 练习视图：界面事件 → 引擎命令（壳只转发；按钮可用性由 vm 状态驱动）
+  const pBody = $('p-body')
+  pBody.addEventListener('click', (e) => {
+    const target = e.target as Element
+    if (target.closest('#p-start') || target.closest('#p-again')) {
+      applyVm(engine.startPractice())
+      return
+    }
+    if (target.closest('#p-next')) {
+      applyVm(engine.nextQuestion())
+      return
+    }
+    if (target.closest('#p-reveal')) {
+      applyVm(engine.revealAnswer())
+      return
+    }
+    if (target.closest('#p-retry')) {
+      ;(document.getElementById('p-fill') as HTMLInputElement | null)?.focus() // 纯 UI：回到输入框再试
+      return
+    }
+    if (target.closest('#p-submit')) {
+      const fill = document.getElementById('p-fill') as HTMLInputElement | null
+      if (fill) applyVm(engine.submitFill(fill.value))
+      return
+    }
+    const line = target.closest<HTMLElement>('.step-line')
+    if (line) {
+      applyVm(engine.toggleStepDetail(Number(line.dataset.step) as 1 | 2 | 3))
+      return
+    }
+    const chip = target.closest<HTMLButtonElement>(".chip[data-pos]")
+    if (chip && !chip.disabled) {
+      applyVm(engine.pickPos(chip.dataset.pos as Pos))
+      return
+    }
+    const opt = target.closest<HTMLButtonElement>(".opt[data-point]")
+    if (opt && !opt.disabled) {
+      applyVm(engine.pickPoint(opt.dataset.point!))
+    }
+  })
+  pBody.addEventListener('keydown', (e) => {
+    if ((e.target as HTMLElement).id !== 'p-fill' || e.key !== 'Enter') return
+    const fill = e.target as HTMLInputElement
+    applyVm(engine.submitFill(fill.value))
   })
 
   // 确认框按钮 / 弹层点击空白 / Esc 关闭
