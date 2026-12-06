@@ -2,7 +2,16 @@
  * UI 壳（spec：哑层）——只做视图渲染与事件转发：渲染引擎命令返回的视图模型、
  * 把界面事件转成引擎命令；不含任何业务规则（校验/拒绝原因/导航意图/提示文案都在引擎）。
  */
-import type { AppVm, Engine, PracticeQuestionVm, ProfileCardVm, QuizQuestionVm, QuizResultVm, QuizSessionVm, StepVm } from '../engine'
+import type {
+  AppVm,
+  Engine,
+  PracticeQuestionVm,
+  ProfileCardVm,
+  QuizQuestionVm,
+  QuizResultVm,
+  QuizSessionVm,
+  StepVm,
+} from '../engine'
 import type { Pos, SentencePart } from '../data'
 import { CHEAT } from '../data'
 import {
@@ -16,7 +25,18 @@ import {
   RECENT_MIN,
   formatDuration,
 } from '../engine'
-import { cheatFullHtml, cheatMiniHtml, diagramHtml, esc, givenHtml, partsLegendHtml, partsSentenceHtml } from './components'
+import {
+  cheatBtnHtml,
+  cheatFullHtml,
+  cheatMiniHtml,
+  cluesListHtml,
+  diagramHtml,
+  esc,
+  givenHtml,
+  partsLegendHtml,
+  partsSentenceHtml,
+  reviewDetailHtml,
+} from './components'
 
 /** 视图 id 沿用原型约定（view-pick/home/practice/…），档案选择屏为整屏独立态 */
 const VIEW_PICK = 'view-pick'
@@ -263,11 +283,11 @@ function explainHtml(q: PracticeQuestionVm): string {
       <span class="tag ${e.diagram ? 'hard' : 'neutral'}">${esc(e.modeTag)}</span>
       <span class="note">考点：做题时藏、讲解时留</span></div>
     ${e.diagram ? diagramHtml(e.diagram) : ''}
-    <ul class="clues">${e.clues.map((c, i) => `<li data-n="${i + 1}">${esc(c)}</li>`).join('')}</ul>
+    ${cluesListHtml(e.clues)}
     ${cheatMiniHtml(e.cheatRefs, CHEAT)}
     <div class="err-log">本次错因记录：<b>${esc(e.causeLine)}</b>（练习按步骤记错因；测验只记对错）</div>
     <div class="next-row"><button type="button" class="btn primary" id="p-next">${esc(q.nextLabel ?? '下一题')}</button>
-      <button type="button" class="btn" data-cheat>打开速查表（全表）</button></div>
+      ${cheatBtnHtml('打开速查表（全表）')}</div>
   </div>`
 }
 
@@ -369,7 +389,8 @@ const VIEW_QUIZ = 'view-quiz'
 
 /**
  * 作答期不整段重建题面（输入焦点留在 DOM 里）：只在阶段切换（空态/作答/结果）时
- * 重建 #q-body；答题卡、已答计数、交卷门禁是题面外的元素，每次都按 vm 刷新。
+ * 重建 #q-body；结果态例外——复盘行展开/收起改 vm，且结果卡无输入元素，每次按 vm 重画。
+ * 答题卡、已答计数、交卷门禁是题面外的元素，每次都按 vm 刷新。
  * 初始 'none'：保证第一次渲染就把空态卡片画出来（否则空态永不出现）。
  */
 let quizPhase: 'none' | 'empty' | 'answering' | 'result' = 'none'
@@ -385,11 +406,16 @@ function quizCardHtml(q: QuizQuestionVm): string {
 function quizResultHtml(r: QuizResultVm): string {
   const rows = r.rows
     .map(
-      (row) => `<div class="rrow">
-      <span class="ridx">${row.no}</span>
-      <span class="rq">${esc(row.pre)}<b class="${row.correct ? 'raw-ok' : 'raw-no'}">${esc(row.raw)}</b> (${esc(row.given)}) ${esc(row.post)}</span>
-      <span class="ans">正确答案 <b>${esc(row.answer)}</b></span>
-      <span class="tag ${row.correct ? 'oktag' : 'badtag'}">${esc(row.verdict)}</span>
+      (row) => `<div class="rv">
+      <button type="button" class="rrow" data-no="${row.no}" aria-expanded="${row.expanded}">
+        <span class="ridx">${row.no}</span>
+        <span class="rq">${esc(row.pre)}<b class="${row.correct ? 'raw-ok' : 'raw-no'}">${esc(row.raw)}</b> (${esc(row.given)}) ${esc(row.post)}</span>
+        <span class="ans">正确答案 <b>${esc(row.answer)}</b></span>
+        <span class="tag ${row.correct ? 'oktag' : 'badtag'}">${esc(row.verdict)}</span>
+        ${row.errTag ? `<span class="err-tag">${esc(row.errTag)}</span>` : ''}
+        <span class="chev">${esc(row.chevLabel)}</span>
+      </button>
+      <div class="rv-detail" ${row.expanded ? '' : 'hidden'}>${reviewDetailHtml(row, CHEAT, r.miniNote)}</div>
     </div>`,
     )
     .join('')
@@ -397,7 +423,9 @@ function quizResultHtml(r: QuizResultVm): string {
     <div class="hero"><div class="hero-num">${r.score}</div><div class="hero-side">${esc(r.line)}</div></div>
     <p class="sub" style="margin:0 0 10px">${esc(r.note)}</p>
     ${rows}
-    <div class="next-row"><button type="button" class="btn primary" id="q-again">重新测验</button></div>
+    <div class="next-row"><button type="button" class="btn primary" id="q-again">重新测验</button>
+      <button type="button" class="btn" id="q-tobook">去看错题本</button>
+      ${cheatBtnHtml('打开速查表（交卷后解锁）')}</div>
   </div>`
 }
 
@@ -451,6 +479,9 @@ function renderQuiz(vm: AppVm): void {
     } else {
       body.innerHTML = quizResultHtml(q!.result!)
     }
+  } else if (phase === 'result') {
+    // 复盘切换（toggleReviewItem）改 vm：结果卡无输入元素，直接按 vm 重画
+    $('q-body').innerHTML = quizResultHtml(q!.result!)
   }
   const submitbar = $('q-submitbar')
   if (phase === 'answering') {
@@ -708,6 +739,19 @@ export function initShell(engine: Engine): void {
     const target = e.target as Element
     if (target.closest('#q-start') || target.closest('#q-again')) {
       applyVm(engine.startQuiz()) // 新卷的引擎起点即计时起点，壳不另设零点
+      return
+    }
+    if (target.closest('#q-tobook')) {
+      showView('view-wrongbook') // 纯导航：错题本内容 11 票落地，会话与复盘不丢
+      return
+    }
+    if (target.closest('[data-cheat]')) {
+      openCheat() // 复盘结果卡的「打开速查表」入口：与顶栏同一个全表浮层
+      return
+    }
+    const rrow = target.closest<HTMLButtonElement>('.rrow')
+    if (rrow) {
+      applyVm(engine.toggleReviewItem(Number(rrow.dataset.no))) // 复盘行整行可点：展开/收起讲解
     }
   })
   // 交卷按钮在 #q-submitbar（题面外的常驻元素），单独接线

@@ -2,8 +2,10 @@
  * 可复用讲解组件（05 票）：纯渲染函数——数据层形状 → HTML 字符串，零 DOM、零业务规则。
  * 供 06 拦截卡与解析组装、10 测验复盘、15 方法页复用；本票只接全表浮层。
  * 速查表渲染只吃数据模块（CHEAT），不吃任何题目上下文——「答题期间只有全表」由类型形状保证。
+ * 10 票起吃引擎视图模型形状（QuizReviewRowVm）：仍零业务规则，只做形状 → HTML 映射。
  */
 import type { CheatGroup, CheatRef, Diagram, PartRole, SentencePart } from '../data'
+import type { QuizReviewRowVm } from '../engine'
 
 /** 文本转义（壳层唯一转义源；题库作者手写 HTML 字段除外，沿 icptWhy 先例） */
 export function esc(s: string): string {
@@ -117,4 +119,38 @@ export function diagramHtml(d: Diagram, opts?: { title?: string }): string {
   ${legend}
   <div class="dg-why"><b>判定依据：</b>${d.why}</div>
 </div>`
+}
+
+/* ---- 讲解组装件（10 票收拢：练习解析与测验复盘共用的同一标记） ---- */
+
+/** 判定线索清单（练习解析与测验复盘共用同一列表标记与编号） */
+export function cluesListHtml(clues: readonly string[]): string {
+  return `<ul class="clues">${clues.map((c, i) => `<li data-n="${i + 1}">${esc(c)}</li>`).join('')}</ul>`
+}
+
+/** 「打开速查表」入口按钮（练习解析 / 测验复盘共用；文案由调用方给——两处措辞不同） */
+export function cheatBtnHtml(label: string): string {
+  return `<button type="button" class="btn" data-cheat>${esc(label)}</button>`
+}
+
+/**
+ * 测验复盘行讲解（10 票）：full = 线索清单 → 考点 → 形式对比与错因 →（hard 题）图解 → 相关速查；
+ * simple = 考点 + 首条线索 + 相关速查。形式对比的作答/正确取自行上的 raw/answer（vm 单源）。
+ */
+export function reviewDetailHtml(row: QuizReviewRowVm, cheat: readonly CheatGroup[], miniNote: string): string {
+  const d = row.detail
+  const mini = cheatMiniHtml(d.cheatRefs, cheat, miniNote)
+  if (d.kind === 'simple') {
+    return `<div class="rv-block"><span class="rv-k">考点</span><span><span class="tag kp">${esc(d.point)}</span></span></div>
+    <div class="rv-block"><span class="rv-k">线索</span><span class="rv-first">${esc(d.clue)}</span></div>
+    ${mini}`
+  }
+  return `<div class="rv-block"><span class="rv-k">判定线索</span>${cluesListHtml(d.clues)}</div>
+  <div class="rv-block"><span class="rv-k">考点</span><span><span class="tag kp">${esc(d.point)}</span>
+    <span class="note">做题时藏、讲解时留</span></span></div>
+  <div class="rv-block"><span class="rv-k">形式</span><span class="rv-form">
+    <span class="wform"><span class="no">${esc(row.raw)}</span> → <span class="yes">${esc(row.answer)}</span></span>
+    <span class="err-tag">${esc(d.wrong.text)}</span></span></div>
+  ${d.diagram ? diagramHtml(d.diagram) : ''}
+  ${mini}`
 }

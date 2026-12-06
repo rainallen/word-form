@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
+  cheatBtnHtml,
   cheatFullHtml,
   cheatMiniHtml,
+  cluesListHtml,
   diagramHtml,
   givenHtml,
   partsLegendHtml,
   partsSentenceHtml,
+  reviewDetailHtml,
 } from '../src/ui/components'
 import type { CheatGroup, Diagram, SentencePart } from '../src/data'
+import type { QuizReviewRowVm } from '../src/engine'
 
 /**
  * 05 票纯渲染函数测试：可复用讲解组件（全表浮层 / parts 着色 / 难题图解 / 相关条目 mini）。
@@ -229,5 +233,118 @@ describe('难题图解（diagramHtml）', () => {
   it('标题可换（06 解析 / 15 方法页各自措辞），默认「难题讲解默认展开」', () => {
     expect(diagramHtml(FIX_DIAGRAM_SVC)).toContain('难题讲解默认展开')
     expect(diagramHtml(FIX_DIAGRAM_SVC, { title: '成分图解 · 空格位置高亮' })).toContain('成分图解 · 空格位置高亮')
+  })
+})
+
+/* ---- 测验复盘行讲解（10 票；CODING_STANDARDS：纯渲染函数直测） ---- */
+
+/** 复盘行夹具（讲解渲染只吃行上字段；形式对比的作答/正确取自行） */
+function reviewRow(detail: QuizReviewRowVm['detail']): QuizReviewRowVm {
+  return {
+    no: 3,
+    pre: 'Tom is ',
+    post: ' than his brother.',
+    given: 'tall',
+    raw: 'more tall',
+    answer: 'taller',
+    correct: false,
+    verdict: '✗ 错',
+    errTag: null,
+    expanded: true,
+    chevLabel: '▴ 收起',
+    detail,
+  }
+}
+
+describe('复盘行讲解（reviewDetailHtml）', () => {
+  it('full：线索清单 → 考点标签 → 形式对比（作答划线 → 正确）+ 错因点名 → 图解 → 相关速查 mini', () => {
+    const html = reviewDetailHtml(
+      reviewRow({
+        kind: 'full',
+        point: '比较级',
+        clues: ['than 是比较级的信号词', 'tall 是单音节词 → 直接加 -er'],
+        wrong: { type: '形式错', text: '形式错 · tall 是单音节词，比较级直接加 -er' },
+        diagram: FIX_DIAGRAM_SVC,
+        cheatRefs: [{ g: '形容词', rows: [1] }],
+      }),
+      FIX_CHEAT,
+      '本题相关 · 交卷后按卷解锁',
+    )
+    expect(html).toContain('<ul class="clues"><li data-n="1">than 是比较级的信号词</li>')
+    expect(html).toContain('<span class="tag kp">比较级</span>')
+    expect(html).toContain('做题时藏、讲解时留')
+    expect(html).toContain('<span class="no">more tall</span> → <span class="yes">taller</span>')
+    expect(html).toContain('形式错 · tall 是单音节词，比较级直接加 -er')
+    expect(html).toContain('dg-sentence') // hard 题图解
+    expect(html).toContain('本题相关 · 交卷后按卷解锁') // mini 提示行文案由引擎给
+    expect(html).toContain('<tr class="hl"><td>than</td>') // 引用行高亮
+  })
+
+  it('full 无图解（easy 题）：不出图解；错因全文照排（不截断）', () => {
+    const html = reviewDetailHtml(
+      reviewRow({
+        kind: 'full',
+        point: '比较级',
+        clues: ['唯一线索'],
+        wrong: { type: '拼写错', text: '拼写错 · 变 y 为 i' },
+        diagram: null,
+        cheatRefs: [],
+      }),
+      FIX_CHEAT,
+      'note',
+    )
+    expect(html).not.toContain('dg-')
+    expect(html).toContain('拼写错 · 变 y 为 i')
+  })
+
+  it('simple：考点 + 首条线索 + mini；不出线索清单 / 形式对比 / 图解', () => {
+    const html = reviewDetailHtml(
+      reviewRow({
+        kind: 'simple',
+        point: '比较级',
+        clue: 'than 是比较级的信号词',
+        cheatRefs: [{ g: '副词', rows: [0] }],
+      }),
+      FIX_CHEAT,
+      '本题相关 · 交卷后按卷解锁',
+    )
+    expect(html).toContain('<span class="tag kp">比较级</span>')
+    expect(html).toContain('than 是比较级的信号词')
+    expect(html).toContain('cheat-mini')
+    expect(html).not.toContain('<ul class="clues">')
+    expect(html).not.toContain('wform')
+    expect(html).not.toContain('diagram')
+  })
+
+  it('文本转义：错因与线索里的 < 不进标签层', () => {
+    const html = reviewDetailHtml(
+      reviewRow({
+        kind: 'full',
+        point: '比较级',
+        clues: ['a < b'],
+        wrong: { type: '形式错', text: '形式错 · x & y' },
+        diagram: null,
+        cheatRefs: [],
+      }),
+      FIX_CHEAT,
+      'note',
+    )
+    expect(html).toContain('a &lt; b')
+    expect(html).toContain('x &amp; y')
+    expect(html).not.toContain('a < b')
+  })
+})
+
+describe('讲解组装件（练习解析与测验复盘共用）', () => {
+  it('线索清单：编号从 1 起、逐条转义', () => {
+    expect(cluesListHtml(['一', '二'])).toBe('<ul class="clues"><li data-n="1">一</li><li data-n="2">二</li></ul>')
+    expect(cluesListHtml(['a < b'])).not.toContain('a < b')
+  })
+
+  it('速查入口按钮：data-cheat 行为钩子 + 文案可换（两处措辞不同）', () => {
+    expect(cheatBtnHtml('打开速查表（全表）')).toBe(
+      '<button type="button" class="btn" data-cheat>打开速查表（全表）</button>',
+    )
+    expect(cheatBtnHtml('打开速查表（交卷后解锁）')).toContain('交卷后解锁')
   })
 })
