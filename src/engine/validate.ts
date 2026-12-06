@@ -1,0 +1,205 @@
+import type { Bank, QuestionRecord } from '../data/types'
+import { POS } from '../data/pos'
+import { canonicalForm } from './normalize'
+
+/** 一条校验问题：码（机器可读，测试/工具用）+ 人读信息 + 涉及题目 */
+export interface BankIssue {
+  code: string
+  message: string
+  questionId?: string
+}
+
+/** 校验报告：ok = 零问题；issues 是视图模型，UI/CLI 可直接呈现 */
+export interface BankValidationReport {
+  ok: boolean
+  issues: BankIssue[]
+}
+
+/** 范围树结构规格（spec 数据模型）：9 组 27 叶，各组叶子数锁定 */
+const SCOPE_SHAPE: Record<string, number> = {
+  形容词: 4,
+  副词: 2,
+  名词: 4,
+  动词: 4,
+  代词: 4,
+  数词: 2,
+  所有格: 2,
+  否定前缀: 2,
+  非谓语: 3,
+}
+
+/**
+ * 题库校验器（02 票）：后续扩题（12 号票）与一切抽题逻辑的守门员。
+ * 校验范围树/速查表结构与逐题标注（point、pointOptions、wrong、cheatRefs、parts、
+ * diagram、pos、difficulty、id）。坏数据的用例族见 tests/bank-validate.test.ts。
+ */
+export function validateBank(bank: Bank): BankValidationReport {
+  const issues: BankIssue[] = []
+  const push = (code: string, message: string, questionId?: string) =>
+    issues.push({ code, message, questionId })
+
+  // ---- 范围树结构：9 组 27 叶、叶子名全局唯一（题目 point 靠叶子名唯一定位） ----
+  const expected = new Map(Object.entries(SCOPE_SHAPE))
+  const leafOwner = new Map<string, string>() // 叶子名 → 组名
+  for (const group of bank.scope) {
+    const want = expected.get(group.g)
+    if (want === undefined) {
+      push('scope/leaf-count', `范围树出现规格外的组："${group.g}"`)
+    } else {
+      if (group.leaves.length !== want) {
+        push('scope/leaf-count', `范围树组 "${group.g}" 应有 ${want} 个叶子，实际 ${group.leaves.length} 个`)
+      }
+      expected.delete(group.g)
+    }
+    for (const leaf of group.leaves) {
+      if (leafOwner.has(leaf)) push('scope/duplicate-leaf', `叶子考点 "${leaf}" 在多个组里重复出现`)
+      else leafOwner.set(leaf, group.g)
+    }
+  }
+  for (const missing of expected.keys()) push('scope/leaf-count', `范围树缺少规格组 "${missing}"`)
+
+  // ---- 速查表结构：组名与范围树组名同一套、组内有行、行内线索与结论非空 ----
+  const scopeGroups = new Set(bank.scope.map((g) => g.g))
+  const cheatGroupRows = new Map<string, number>() // 组名 → 行数（cheatRefs 行号上界）
+  for (const cg of bank.cheat) {
+    if (!scopeGroups.has(cg.g)) {
+      push('cheat/group-not-in-scope', `速查表组 "${cg.g}" 不在范围树组名里（两套分组发生漂移）`)
+    }
+    cheatGroupRows.set(cg.g, cg.rows.length)
+    if (cg.rows.length === 0) push('cheat/empty-rows', `速查表组 "${cg.g}" 没有任何行`)
+    cg.rows.forEach((row, i) => {
+      if (!row[0]?.trim() || !row[1]?.trim()) {
+        push('cheat/empty-row', `速查表组 "${cg.g}" 第 ${i} 行的线索或结论为空`)
+      }
+    })
+  }
+
+  // ---- 逐题校验 ----
+  const seenIds = new Set<string>()
+  for (const q of bank.questions) {
+    if (seenIds.has(q.id)) push('question/dup-id', `题目 id 重复："${q.id}"`, q.id)
+    seenIds.add(q.id)
+    validateQuestion(q, { push, leafOwner, cheatGroupRows })
+  }
+
+  return { ok: issues.length === 0, issues }
+}
+
+/** 逐题校验的上下文：结构检查产出的叶子全集与速查表行数 */
+interface QuestionCtx {
+  push: (code: string, message: string, questionId?: string) => void
+  leafOwner: Map<string, string>
+  cheatGroupRows: Map<string, number>
+}
+
+function validateQuestion(q: QuestionRecord, ctx: QuestionCtx): void {
+  const { push, leafOwner, cheatGroupRows } = ctx
+  const at = (code: string, message: string) => push(code, message, q.id)
+
+  // 必填字段非空（标注错误最常见的形态：整段忘写）
+  const emptyFields = (['id', 'pre', 'post', 'given', 'answer', 'point', 'pointHint', 'icptWhy'] as const)
+    .filter((f) => !String(q[f] ?? '').trim())
+    .join('、')
+  if (emptyFields) at('question/field-empty', `必填字段为空：${emptyFields}`)
+  if (!q.clues || q.clues.length === 0 || q.clues.some((c) => !c.trim())) {
+    at('question/field-empty', '解析线索清单（clues）为空或含空条目')
+  }
+
+  // 词性 ∈ 六词性
+  if (!POS.includes(q.pos)) at('question/pos-invalid', `词性 "${q.pos}" 不在六词性（${POS.join(' / ')}）里`)
+
+  // 考点 = 范围树叶子
+  if (!leafOwner.has(q.point)) at('question/point-not-leaf', `考点 "${q.point}" 不是范围树叶子`)
+
+  // pointOptions：恰含正确考点 + 3 个互异干扰项（均为真实叶子——学生看到的选项必须是真考点）
+  const opts = q.pointOptions ?? []
+  if (opts.length !== 4) {
+    at('question/pointoptions-size', `pointOptions 应为 4 项（正确考点 + 3 个干扰项），实际 ${opts.length} 项`)
+  }
+  if (!opts.includes(q.point)) {
+    at('question/pointoptions-missing-point', `pointOptions 不含正确考点 "${q.point}"`)
+  }
+  if (new Set(opts).size !== opts.length) {
+    at('question/pointoptions-duplicate', 'pointOptions 存在重复选项')
+  }
+  for (const o of opts) {
+    if (o !== q.point && !leafOwner.has(o)) {
+      at('question/pointoptions-non-leaf', `干扰项 "${o}" 不是范围树叶子`)
+    }
+  }
+
+  // answer 与 wrong 的键：一律规范形；错误形不能就是答案、彼此不能碰撞
+  if (q.answer !== canonicalForm(q.answer)) {
+    at('question/answer-not-canonical', `answer "${q.answer}" 不是规范形（小写、内部单空格）`)
+  }
+  const answerCanon = canonicalForm(q.answer)
+  const canonSeen = new Set<string>()
+  for (const key of Object.keys(q.wrong ?? {})) {
+    const canon = canonicalForm(key)
+    if (key !== canon) at('question/wrong-key-not-canonical', `wrong 键 "${key}" 未存成规范形`)
+    if (canon === answerCanon) at('question/wrong-key-equals-answer', `wrong 键 "${key}" 与 answer 规范相等（错误形不能就是答案）`)
+    if (canonSeen.has(canon)) at('question/wrong-keys-collide', `wrong 键 "${key}" 与另一键规范相等（判分查表歧义）`)
+    canonSeen.add(canon)
+  }
+
+  // cheatRefs 指向真实组与行号
+  if (!q.cheatRefs || q.cheatRefs.length === 0) {
+    at('question/cheatrefs-empty', '没有相关速查条目引用（解析内嵌相关条目依赖它）')
+  }
+  for (const ref of q.cheatRefs ?? []) {
+    const rowCount = cheatGroupRows.get(ref.g)
+    if (rowCount === undefined) {
+      at('question/cheatref-unknown-group', `cheatRefs 指向不存在的速查表组 "${ref.g}"`)
+    } else if (ref.rows.length === 0) {
+      at('question/cheatrefs-empty', `cheatRefs 组 "${ref.g}" 未引用任何行`)
+    } else {
+      for (const r of ref.rows) {
+        if (!Number.isInteger(r) || r < 0 || r >= rowCount) {
+          at('question/cheatref-row-out-of-range', `cheatRefs 组 "${ref.g}" 行号 ${r} 越界（该组共 ${rowCount} 行）`)
+        }
+      }
+    }
+  }
+
+  // parts：恰含一个空格片段，且能拼回 pre/post（拦截卡着色、成分图解都依赖这份切分）
+  const parts = q.parts ?? []
+  const blankParts = parts.filter((p): p is Extract<typeof p, { blank: true }> => 'blank' in p && p.blank === true)
+  if (blankParts.length !== 1) {
+    at('question/parts-blank-count', `parts 应恰含一个空格片段，实际 ${blankParts.length} 个`)
+  } else {
+    const blankIdx = parts.indexOf(blankParts[0])
+    const preBuilt = [...parts.slice(0, blankIdx), blankParts[0]]
+      .map((p) => p.t ?? '')
+      .filter((t) => t !== '')
+      .join(' ')
+    const postBuilt = parts
+      .slice(blankIdx + 1)
+      .map((p) => p.t ?? '')
+      .join(' ')
+    if (canonicalForm(preBuilt) !== canonicalForm(q.pre)) {
+      at('question/parts-mismatch', `parts 拼不回 pre："${preBuilt}" ≠ "${q.pre}"`)
+    }
+    if (canonicalForm(postBuilt) !== canonicalForm(q.post)) {
+      at('question/parts-mismatch', `parts 拼不回 post："${postBuilt}" ≠ "${q.post}"`)
+    }
+  }
+
+  // 图解与 hard 互为充要（图解档难题：解析默认展开成分图解）
+  if (q.diagram !== undefined && !q.hard) {
+    at('question/diagram-without-hard', '非 hard 题不应带成分图解（图解仅图解档难题有）')
+  }
+  if (q.diagram === undefined && q.hard) {
+    at('question/hard-without-diagram', 'hard 题缺成分图解')
+  }
+  if (q.diagram !== undefined) {
+    const d = q.diagram
+    if (!d.subj?.trim() || !d.blank?.trim() || !d.blankLabel?.trim() || !d.why?.trim()) {
+      at('question/field-empty', 'diagram 必填字段（subj / blank / blankLabel / why）为空')
+    }
+  }
+
+  // 难度仅两档（只进 基础:中考 ≈ 3:7 配比统计，任何界面不渲染）
+  if (q.difficulty !== '基础' && q.difficulty !== '中考') {
+    at('question/difficulty-invalid', `难度 "${q.difficulty}" 应为 基础 或 中考`)
+  }
+}

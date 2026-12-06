@@ -6,7 +6,11 @@
 
 **Status:** ready-for-agent
 
-- [ ] 每题 `point` ∈ 范围树叶子；`cheatRefs` 指向真实组与行号
-- [ ] `wrong` 映射键均不规范等于 `answer`、且互相不等；`pointOptions` 恰含正确考点 + 3 个互异干扰项
-- [ ] `parts` 能拼回 pre/post 文本；`diagram` 仅 `hard` 题有；`pos` ∈ 六词性
-- [ ] 校验作为引擎命令可独立运行，人为注入坏数据能让测试变红
+- [x] 每题 `point` ∈ 范围树叶子；`cheatRefs` 指向真实组与行号
+- [x] `wrong` 映射键均不规范等于 `answer`、且互相不等；`pointOptions` 恰含正确考点 + 3 个互异干扰项
+- [x] `parts` 能拼回 pre/post 文本；`diagram` 仅 `hard` 题有；`pos` ∈ 六词性
+- [x] 校验作为引擎命令可独立运行，人为注入坏数据能让测试变红
+
+## Comments
+
+- 2026-12-06（agent）：已实现。数据层 `src/data/`（types / pos / scope / cheat / questions / index→SEED_BANK）——范围树 9 组 27 叶（叶子名全局唯一，勾选态属档案设置不进数据层）、速查表 9 组、8 题统一 QuestionRecord 形状。迁移时三处对齐（校验器把关）：①point/pointOptions 全部改用范围树叶子名（原型的「形容词比较级」「名词单复数」等不是叶子名）；②QUIZ 的 wrong 从「类型 · 规则」字符串拆为 `{type, rule}`、kp 归位叶子考点，并补齐三步作答所需 pointOptions/pointHint/icptWhy/parts；③parts 末尾成分补句末标点、逐题能拼回 pre/post。引擎命令 `engine.validateBank()`（题库经 `deps.bank` 注入，默认种子题库）：结构族（9 组 27 叶规格、叶子唯一、速查表组名与范围树组名同一套）+ 逐题族（point ∈ 叶子、pointOptions 恰 4 项含正确考点且干扰项均真叶子、wrong 键规范形且 ≠ answer 且互不碰撞、cheatRefs 组真行真、parts 拼回、diagram⟺hard 互为充要、pos ∈ 六词性、difficulty 两档、id 唯一、必填字段非空）；`canonicalForm`（判分规范化）在 `src/engine/normalize.ts`，04 号票判分直接复用。测试 `tests/bank-validate.test.ts`：2 条种子全绿基线 + 23 条注入坏数据变红用例；全套 32 测试绿、tsc 无错、单文件构建成立。难度配比 ≈3:7 与 27 叶全覆盖留给 12 号票（50 题时校验）。
