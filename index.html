@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>适当形式填空 · 步骤训练</title>
+  </head>
+  <body>
+    <!-- 顶栏：速查表按钮（测验锁定逻辑后续票接）+ 档案 chip 占位（点击回档案选择） -->
+    <header class="topbar">
+      <div class="brand"><b>适当形式填空 · 步骤训练</b><span class="tag">天津中考</span></div>
+      <nav class="tabs" id="tabs">
+        <button class="tab on" data-view="view-home">首页</button>
+        <button class="tab" data-view="view-practice">练习</button>
+        <button class="tab" data-view="view-quiz">测验</button>
+        <button class="tab" data-view="view-wrongbook">错题本</button>
+        <button class="tab" data-view="view-report">学情报告</button>
+        <button class="tab" data-view="view-method">方法</button>
+        <button class="tab" data-view="view-settings">设置</button>
+      </nav>
+      <div class="top-right">
+        <button class="btn mini" id="btn-cheat-top">速查表</button>
+        <button class="profile-chip" id="chip" title="点击切换档案">选择档案</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- 以下视图均为骨架占位：内容与业务状态随后续票从引擎命令的返回渲染 -->
+      <section class="view" id="view-home" hidden>
+        <div class="view-head">
+          <h2>首页</h2>
+          <p class="sub">今日摘要与练习/测验入口（骨架占位，13 票落地）。</p>
+        </div>
+      </section>
+
+      <section class="view" id="view-practice" hidden>
+        <div class="view-head">
+          <h2>练习</h2>
+          <p class="sub">三步作答训练（骨架占位，04 票落地）。</p>
+        </div>
+      </section>
+
+      <section class="view" id="view-quiz" hidden>
+        <div class="view-head">
+          <h2>测验</h2>
+          <p class="sub">模拟考试与复盘（骨架占位，08 票落地）。</p>
+        </div>
+      </section>
+
+      <section class="view" id="view-wrongbook" hidden>
+        <div class="view-head">
+          <h2>错题本</h2>
+          <p class="sub">按考点/单词双维度组织（骨架占位，11 票落地）。</p>
+        </div>
+      </section>
+
+      <section class="view" id="view-report" hidden>
+        <div class="view-head">
+          <h2>学情报告</h2>
+          <p class="sub">薄弱考点与错因分布、导出（骨架占位，14 票落地）。</p>
+        </div>
+      </section>
+
+      <section class="view" id="view-method" hidden>
+        <div class="view-head">
+          <h2>方法</h2>
+          <p class="sub">步骤链总纲与完整速查表（骨架占位，05 票落地）。</p>
+        </div>
+      </section>
+
+      <section class="view" id="view-settings" hidden>
+        <div class="view-head">
+          <h2>设置</h2>
+          <p class="sub">范围树、题数、档案管理（骨架占位，03/07 票落地）。</p>
+        </div>
+      </section>
+    </main>
+
+    <footer>本地单机应用 · 数据按档案隔离存储于本浏览器（骨架）</footer>
+
+    <!-- 档案选择屏：整屏独立，body.picking 时隐藏顶栏/主区/页脚（03 票落地档案列表） -->
+    <section class="view pick-wrap" id="view-pick">
+      <div class="pick-brand"><b>适当形式填空</b><span>谁在练习？</span></div>
+      <p class="sub">档案列表与新建入口在档案票（03）落地——本屏当前为骨架占位。</p>
+      <div class="pick-actions">
+        <button class="btn" data-view="view-home">以占位档案进入（仅骨架演示视图切换）</button>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
