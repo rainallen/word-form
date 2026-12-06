@@ -1,0 +1,1331 @@
+<!DOCTYPE html>
+<!--
+  grill-with-ui visual · v3（prototype）
+  主题：初中英语单词变形（适当形式填空）强化训练 —— 单页 HTML 训练程序（全中文 UI，内置演示题）
+  本版本相对 v2 的变更（三条练习模式反馈，其余保持 v2 不动）：
+    1. 步骤渐进出现：开题只展开第 1 步（判词性）；第 1 步定了（含拦截后重选）才展开第 2 步（选考点）；
+       第 2 步定了才展开第 3 步（填形式）。未解锁的步骤不出现内容，只留一条灰色细线占位；
+       顶部步骤条上未到的步也只是灰色虚点，不带文字。
+    2. 每步做完即收敛成一行：对 → "✓ 词性：形容词"；有拦截 → "✗ 选了名词 → 正确：形容词"（错选与正确并列一行）。
+       收敛行可点击重新展开该步明细（含当时的拦截提示），默认每步只占一行——省出竖向空间，注意力留给当前步与解析。
+    3. 成分图解挪到题目处：题卡上新增"标成分"开关，点击后在原句上按成分着色（主语/谓语/系动词/宾语/表语/定语/状语），
+       空格也标出成分位置（如"表语位置"），但不出现词性 / 考点 / 答案——这是做题中的提示形态；
+       方法页的"成分图解·完整走一遍"例题卡、难题解析里默认展开的图解均保持 v2 原样。
+       原"看道难题示例"弹层入口随之撤掉（题目处的标成分即是练习里的图解形态）。
+  本版本反映的问题：
+    q1  双模式：练习=强制分步引导；测验=模拟真实考试，交卷后出分
+    q2  考点全分类：形容词/名词/动词/代词/数词/所有格/否定前缀/主谓一致/非谓语
+    q3  严格判分（与考试一致）+ 拼写规则归因（点名 y 变 i、双写等规则并记入错题本）
+    q4  练习模式每步拦截：选错立刻给线索并强制重选，全链路对+答案对才算过关
+    q5  错题本：按考点分组（默认）/按单词列表 双维度切换 + 待重做队列
+    q6  解析：多数题用关键词线索清单，难题配主系表着色的成分图解；做题中另有题目处的"标成分"提示（v3）
+    q7  学情报告：JSON 备份导出/导入 + 可读报告文件给老师 + 常驻"上次备份"提示
+    q8  重做队列优先出没做过的同考点变式题，用完回退原题
+    q9  难度配比 基础:中考≈3:7，练习入口可按难度过滤
+    q10 题源：先内置 50 道主题打底，数据结构预留变式组字段
+    q11 方法页：总纲+线索速查表+成分图解示例；做题界面可随时打开同一份速查表悬浮层
+    q12 v1 单档案（用户选 A，未采多档案推荐）
+  assumed 区域：无 —— 12 个问题全部已答，本图没有"假设中"的虚线区域。
+  全新 UI、无既有样式可匹配：线框级保真，中性配色，系统字体，无外部资源，仅浅色主题。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>适当形式填空 · 步骤训练（原型）</title>
+<style>
+  :root{
+    color-scheme: light;
+    --bg:#f9f9f7; --surface:#fcfcfb;
+    --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+    --line:#e1e0d9; --ring:rgba(11,11,11,.10);
+    --accent:#2a78d6; --accent-strong:#256abf; --accent-deep:#1c5cab; --accent-soft:#eaf2fc;
+    --good:#006300; --good-soft:#e9f3e9;
+    --bad:#d03b3b; --bad-soft:#fbeeee;
+    --warn-bg:#fff8e6; --warn-line:#eedfb0; --warn-ink:#6b5410;
+    --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#7a5ad6;
+    --radius:10px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  [hidden]{display:none !important}
+  body{
+    background:var(--bg); color:var(--ink);
+    font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  h2{font-size:19px; font-weight:700}
+  h3{font-size:15.5px; font-weight:700}
+  button{font:inherit; cursor:pointer; color:inherit}
+  input,select{font:inherit}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{
+    position:sticky; top:0; z-index:20;
+    background:var(--surface); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:18px; padding:0 22px; height:56px;
+  }
+  .brand{display:flex; align-items:baseline; gap:9px; white-space:nowrap}
+  .brand b{font-size:16.5px}
+  .brand .tag{font-size:11.5px}
+  .tabs{display:flex; gap:2px; flex:1; height:100%}
+  .tab{
+    border:none; background:none; padding:0 13px; height:100%;
+    color:var(--ink2); border-bottom:2.5px solid transparent; font-weight:500;
+    display:flex; align-items:center; gap:6px;
+  }
+  .tab:hover{color:var(--ink)}
+  .tab.on{color:var(--accent-deep); border-bottom-color:var(--accent); font-weight:650}
+  .badge{
+    background:var(--accent); color:#fff; border-radius:9px; font-size:11px;
+    padding:0 6px; line-height:17px; font-weight:600;
+  }
+  .top-right{display:flex; align-items:center; gap:10px}
+  .profile-chip{
+    border:1px solid var(--line); background:var(--bg); border-radius:999px;
+    padding:4px 11px; font-size:12.5px; color:var(--ink2);
+  }
+  .profile-chip b{color:var(--ink); font-weight:600}
+
+  main{max-width:1060px; margin:0 auto; padding:22px 20px 60px}
+
+  /* ---------- 通用 ---------- */
+  .view-head{display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:16px; flex-wrap:wrap}
+  .view-head .sub{color:var(--ink2); font-size:13.5px; margin-top:4px; max-width:640px}
+  .mode-tag{
+    font-size:12px; font-weight:500; color:var(--accent-deep); background:var(--accent-soft);
+    border-radius:6px; padding:2px 8px; margin-left:8px; vertical-align:3px;
+  }
+  .card{
+    background:var(--surface); border:1px solid var(--ring); border-radius:var(--radius);
+    padding:18px 20px; margin-bottom:14px;
+  }
+  .tag{
+    display:inline-block; font-size:11.5px; color:var(--ink2);
+    border:1px solid var(--line); border-radius:6px; padding:1px 7px; background:var(--bg);
+    white-space:nowrap;
+  }
+  .tag.dark{color:var(--ink); border-color:var(--muted)}
+  .tag.hard{color:#8a3d00; border-color:#e5c49a; background:#fdf4ea}
+  .tag.kp{color:var(--accent-deep); border-color:#bcd4f2; background:var(--accent-soft)}
+  .tag.oktag{color:var(--good); border-color:#b9d9b9; background:var(--good-soft)}
+  .tag.badtag{color:var(--bad); border-color:#e8bcbc; background:var(--bad-soft)}
+  .tag.wtag{color:#8a6a00; border-color:#e9d9a0; background:#fff6dd}
+  .tag.neutral{background:var(--bg)}
+  .btn{
+    border:1px solid var(--line); background:var(--surface); border-radius:8px;
+    padding:7px 14px; font-weight:500;
+  }
+  .btn:hover{border-color:var(--muted)}
+  .btn.primary{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
+  .btn.primary:hover{background:var(--accent-strong)}
+  .btn.mini{padding:3px 9px; font-size:12.5px; border-radius:6px}
+  .btn:disabled{opacity:.45; cursor:not-allowed}
+  .seg{display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--surface)}
+  .seg button{border:none; background:none; padding:6px 13px; color:var(--ink2); font-size:13px; border-right:1px solid var(--line)}
+  .seg button:last-child{border-right:none}
+  .seg button.on{background:var(--accent-soft); color:var(--accent-deep); font-weight:650}
+  .seg.lg button{padding:8px 18px; font-size:13.5px}
+  .note{color:var(--muted); font-size:12.5px}
+  .sub-tag{font-size:12px; color:var(--muted); font-weight:400; margin-left:6px}
+  .sw{display:inline-block; width:10px; height:10px; border-radius:3px; vertical-align:-1px}
+  .sw.s1{background:var(--s1)} .sw.s2{background:var(--s2)} .sw.s3{background:var(--s3)} .sw.s4{background:var(--s4)}
+
+  /* ---------- 练习模式 ---------- */
+  .entry-filters{display:flex; align-items:center; gap:14px; flex-wrap:wrap}
+  .entry-filters label{display:flex; align-items:center; gap:7px; font-size:13px; color:var(--ink2)}
+  .entry-filters select{
+    border:1px solid var(--line); border-radius:8px; padding:6px 9px; background:var(--surface); color:var(--ink);
+  }
+  .p-progress{
+    display:flex; align-items:center; gap:12px; font-size:13.5px; color:var(--ink2); margin-bottom:12px;
+  }
+  .p-progress b{color:var(--ink)}
+  .q-meta{display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap}
+  .q-meta .idx{font-weight:650; font-size:13.5px; color:var(--ink2)}
+  .sentence{font-size:17.5px; line-height:2}
+  .blank{
+    display:inline-block; min-width:96px; text-align:center; padding:0 8px;
+    border-bottom:2px solid var(--ink); font-weight:650; letter-spacing:2px; color:var(--accent-deep);
+  }
+  .given{
+    display:inline-block; margin-left:10px; font-size:13px; vertical-align:2px;
+    background:var(--accent-soft); color:var(--accent-deep); border-radius:6px; padding:2px 9px;
+  }
+  /* v3 · 题目处的"标成分"开关：在原句上按成分着色（只标成分，不含词性/考点/答案） */
+  .mark-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px}
+  .mark-row .btn.mini{border-color:#bcd4f2; color:var(--accent-deep); background:var(--accent-soft); font-weight:650}
+  .mark-row .btn.mini:hover{border-color:var(--accent)}
+  .btn.mini.on{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:650}
+  .sentence.parts{display:flex; align-items:baseline; flex-wrap:wrap; gap:10px; row-gap:26px}
+  .pc{position:relative; border-radius:4px; padding:2px 9px; white-space:nowrap}
+  .pc i{
+    position:absolute; left:50%; transform:translateX(-50%); top:calc(100% + 3px);
+    font-style:normal; font-size:11px; color:var(--ink2); white-space:nowrap; font-weight:400;
+  }
+  .pc-subj{background:var(--s1); color:#fff}
+  .pc-pred{background:var(--s2); color:#fff}
+  .pc-obj{background:var(--s4); color:#fff}
+  .pc-attrib{background:var(--s5); color:#fff}
+  .pc-adv{background:#e9e8e2; color:var(--ink2)}
+  .pc-blank{background:var(--good-soft); color:var(--good); border:1.5px dashed var(--s3); font-weight:700; padding:2px 12px}
+  .pc-hole{display:inline-block; min-width:72px; text-align:center; letter-spacing:2px}
+  .pc-legend{margin-top:24px; font-size:12px; color:var(--ink2); display:flex; gap:16px; flex-wrap:wrap}
+  .pc-legend span{display:flex; align-items:center; gap:6px}
+  .sw.s5{background:var(--s5)}
+  .steprail{
+    list-style:none; display:flex; align-items:center; gap:8px; margin:16px 0 4px; flex-wrap:wrap;
+    font-size:13px; color:var(--ink2);
+  }
+  .steprail li{display:flex; align-items:center; gap:6px}
+  .sr-dot{
+    width:20px; height:20px; border-radius:50%; border:1.5px solid var(--line); background:var(--surface);
+    display:inline-flex; align-items:center; justify-content:center; font-size:11.5px; color:var(--muted);
+  }
+  .steprail li.current{color:var(--ink); font-weight:650}
+  .steprail li.current .sr-dot{border-color:var(--accent); color:var(--accent-deep); background:var(--accent-soft)}
+  .steprail li.done{color:var(--good); font-weight:600}
+  .steprail li.done .sr-dot{border-color:var(--good); background:var(--good-soft); color:var(--good)}
+  .steprail li.ghost{opacity:.38}
+  .steprail li.ghost .sr-dot{border-style:dashed; background:var(--bg)}
+  .sr-arrow{color:var(--line)}
+  .sr-note{margin-left:auto; font-size:12.5px; color:var(--muted)}
+  .sr-note b{color:#8a6a00}
+  .step-panel{border-top:1px dashed var(--line); margin-top:14px; padding-top:14px}
+  /* v3 · 渐进展开：未解锁的步骤只留一条灰色细线占位；解锁时轻微展开动画 */
+  .step-slot{height:10px; border:1px dashed var(--line); border-radius:5px; background:var(--bg); margin:14px 0 0}
+  @keyframes unfold{from{opacity:0; transform:translateY(-6px)} to{opacity:1; transform:none}}
+  .step-panel.unfold{animation:unfold .28s ease}
+  /* v3 · 做完一步收敛成一行（可点击重新展开明细） */
+  .step-line{
+    display:flex; align-items:center; gap:9px; width:100%; text-align:left;
+    border:1px solid var(--line); background:var(--bg); border-radius:8px;
+    padding:8px 12px; font-size:13.5px; margin-top:14px;
+  }
+  .step-line:hover{border-color:var(--muted); background:var(--surface)}
+  .step-line .sl-mark{flex:none; width:15px; text-align:center; font-weight:700}
+  .step-line.ok .sl-mark{color:var(--good)}
+  .step-line.bad .sl-mark{color:var(--bad)}
+  .step-line .sl-text{color:var(--ink); font-weight:600; display:flex; align-items:center; gap:7px; flex-wrap:wrap}
+  .step-line .sl-no{color:var(--bad); text-decoration:line-through; font-weight:500}
+  .step-line .sl-arr{color:var(--muted)}
+  .step-line .sl-yes{color:var(--good)}
+  .step-line .sl-step{margin-left:auto; flex:none; color:var(--muted); font-size:12px; font-weight:400}
+  .step-line .sl-chev{flex:none; color:var(--muted); font-size:12px}
+  .step-detail{border-top:1px dashed var(--line); margin-top:8px; padding-top:12px}
+  .step-label{font-size:13.5px; font-weight:650; margin-bottom:10px}
+  .step-label .hint-where{color:var(--muted); font-weight:400}
+  .chiprow{display:flex; gap:8px; flex-wrap:wrap}
+  .chip{
+    border:1px solid var(--line); background:var(--surface); border-radius:8px;
+    padding:7px 16px; font-size:14px; position:relative;
+  }
+  .chip:hover{background:var(--accent-soft); border-color:#bcd4f2}
+  .chip.picked{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:650}
+  .chip.miss{
+    background:var(--bad-soft); border-color:#e8bcbc; color:var(--bad); text-decoration:line-through;
+    cursor:not-allowed;
+  }
+  .chip.miss::after{content:"×"; position:absolute; top:-7px; right:-7px; width:16px; height:16px;
+    background:var(--bad); color:#fff; border-radius:50%; font-size:11px; line-height:16px; text-align:center}
+  .chip:disabled{cursor:not-allowed}
+  .optlist{display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:8px}
+  .opt{
+    text-align:left; border:1px solid var(--line); background:var(--surface); border-radius:8px;
+    padding:8px 12px; font-size:13.5px;
+  }
+  .opt:hover{background:var(--accent-soft); border-color:#bcd4f2}
+  .opt.picked{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:650}
+  .opt.miss{background:var(--bad-soft); border-color:#e8bcbc; color:var(--bad); text-decoration:line-through; cursor:not-allowed}
+  .hint{
+    margin-top:12px; background:var(--warn-bg); border:1px solid var(--warn-line);
+    border-radius:8px; padding:10px 13px; font-size:13.5px; color:var(--ink); line-height:1.7;
+    display:flex; gap:10px; align-items:flex-start;
+  }
+  .hint-tag{
+    flex:none; font-size:11.5px; font-weight:700; color:var(--warn-ink);
+    border:1px solid var(--warn-line); background:#fff; border-radius:6px; padding:1px 7px; margin-top:2px;
+  }
+  .hint .mini{margin-left:auto; flex:none}
+  .fillrow{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  .fill{
+    width:150px; border:none; border-bottom:2px solid var(--ink); background:transparent;
+    text-align:center; font-size:16px; font-weight:600; padding:4px 6px; letter-spacing:.5px;
+  }
+  .fill:focus{outline:none; border-bottom-color:var(--accent)}
+  .banner{margin-top:14px; border-radius:8px; padding:10px 14px; font-size:13.5px; font-weight:650; display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  .banner .w{font-weight:400; color:var(--ink2)}
+  .banner.ok{background:var(--good-soft); border:1px solid #b9d9b9; color:var(--good)}
+  .banner.ok .w{color:var(--good)}
+  .banner.bad{background:var(--bad-soft); border:1px solid #e8bcbc; color:var(--bad)}
+  .banner.bad .w{color:var(--ink2)}
+  .attr{
+    margin-top:8px; border:1px solid #e8bcbc; background:var(--surface); border-left:3px solid var(--bad);
+    border-radius:8px; padding:9px 13px; font-size:13px; color:var(--ink); line-height:1.7;
+  }
+  .attr b{color:var(--bad)}
+  .attr .at-tag{font-weight:700}
+  .attr-row{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap}
+  .explain{margin-top:14px; border-top:1px solid var(--line); padding-top:14px}
+  .explain-head{display:flex; align-items:center; gap:9px; margin-bottom:9px}
+  .explain-head b{font-size:14px}
+  .clues{list-style:none; font-size:13.5px; color:var(--ink)}
+  .clues li{padding:5px 0 5px 24px; position:relative; border-bottom:1px dashed var(--line)}
+  .clues li:last-child{border-bottom:none}
+  .clues li::before{content:attr(data-n); position:absolute; left:2px; top:6px; width:17px; height:17px;
+    background:var(--bg); border:1px solid var(--line); border-radius:5px; font-size:11px;
+    text-align:center; line-height:16px; color:var(--ink2)}
+  .err-log{margin-top:10px; font-size:12.5px; color:var(--ink2); background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:8px 12px}
+  .err-log b{color:var(--ink)}
+  .next-row{margin-top:14px; display:flex; gap:10px}
+  .diagram{background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:16px 18px; margin-bottom:10px}
+  .dg-sentence{font-size:18px; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap}
+  .dg-sentence.loose{gap:44px; row-gap:26px}
+  .dg-sentence .dg-sub{background:var(--s1); color:#fff; border-radius:4px; padding:2px 9px; position:relative}
+  .dg-sentence .dg-link{background:var(--s2); color:#fff; border-radius:4px; padding:2px 9px; position:relative}
+  .dg-sentence .dg-blank{background:var(--s3); color:#fff; border-radius:4px; padding:2px 12px; font-weight:650; position:relative}
+  .dg-sub i, .dg-link i, .dg-blank i, .dg-neutral i{
+    position:absolute; left:50%; transform:translateX(-50%); top:calc(100% + 3px);
+    font-style:normal; font-size:11px; color:var(--ink2); white-space:nowrap; font-weight:400;
+  }
+  .dg-legend{margin-top:26px; font-size:12px; color:var(--ink2); display:flex; gap:16px; flex-wrap:wrap}
+  .dg-why{margin-top:9px; font-size:13px; color:var(--ink); border-top:1px dashed var(--line); padding-top:9px}
+  .dg-why b{color:var(--accent-deep)}
+  .dg-title{font-size:12px; font-weight:700; color:var(--ink2); margin-bottom:12px}
+  .dg-sentence .dg-neutral{background:#e9e8e2; color:var(--ink2); border-radius:4px; padding:2px 9px; position:relative}
+  .dg-sentence .dg-blank.empty{background:var(--good-soft); color:var(--good); border:1.5px dashed var(--s3); font-weight:700}
+  .sw.sn{background:#c9c8c1}
+  .demo-steps{list-style:none; margin-top:12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); padding:2px 14px; font-size:13px}
+  .demo-steps li{padding:8px 0 8px 72px; position:relative; border-bottom:1px dashed var(--line); line-height:1.7; color:var(--ink)}
+  .demo-steps li:last-child{border-bottom:none}
+  .demo-steps li::before{content:attr(data-n); position:absolute; left:0; top:9px; font-size:11.5px; font-weight:700;
+    color:var(--accent-deep); background:var(--accent-soft); border-radius:5px; padding:1px 7px; white-space:nowrap}
+  .empty{color:var(--ink2); font-size:13.5px}
+  .done-card h3{margin-bottom:6px}
+
+  /* ---------- 测验模式 ---------- */
+  .quiz-bar{
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    background:var(--surface); border:1px solid var(--ring); border-radius:var(--radius);
+    padding:10px 16px; margin-bottom:14px; font-size:13px; color:var(--ink2);
+  }
+  .timer{
+    font-variant-numeric:tabular-nums; font-weight:700; font-size:15px; color:var(--ink);
+    border:1px solid var(--line); background:var(--bg); border-radius:8px; padding:3px 11px;
+  }
+  .sheet{display:flex; gap:5px; margin-left:auto}
+  .cell{
+    width:27px; height:27px; border:1px solid var(--line); border-radius:6px; background:var(--surface);
+    display:flex; align-items:center; justify-content:center; font-size:12px; color:var(--muted);
+    font-variant-numeric:tabular-nums;
+  }
+  .cell.answered{background:var(--accent-soft); border-color:#bcd4f2; color:var(--accent-deep); font-weight:650}
+  .quiz-card .sentence{font-size:16.5px}
+  .fill-inline{
+    width:120px; border:none; border-bottom:2px solid var(--ink); background:transparent;
+    text-align:center; font-size:15.5px; font-weight:600; padding:2px 4px;
+  }
+  .fill-inline:focus{outline:none; border-bottom-color:var(--accent)}
+  .quiz-submit{display:flex; align-items:center; gap:12px; margin:6px 0 0}
+  .quiz-submit .note{font-size:12.5px}
+  .hero{display:flex; align-items:baseline; gap:14px; margin-bottom:16px}
+  .hero-num{font-size:52px; font-weight:750; line-height:1}
+  .hero-side{color:var(--ink2); font-size:14px}
+  .hero-side b{color:var(--ink)}
+  .rrow{
+    display:flex; align-items:center; gap:12px; padding:9px 4px; border-bottom:1px dashed var(--line);
+    font-size:13.5px; flex-wrap:wrap;
+  }
+  .rrow:last-child{border-bottom:none}
+  .rrow .ridx{width:20px; color:var(--muted); font-variant-numeric:tabular-nums}
+  .rrow .rq{flex:1; min-width:260px; color:var(--ink)}
+  .rrow .ans{color:var(--ink2); font-size:13px}
+  .rrow .ans b{color:var(--ink)}
+  .rrow .ans .no{color:var(--bad); text-decoration:line-through}
+
+  /* ---------- 错题本 ---------- */
+  .wb-head{display:flex; align-items:center; gap:14px; margin-bottom:14px; flex-wrap:wrap}
+  .queue-row{
+    display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px dashed var(--line);
+    font-size:13.5px; flex-wrap:wrap;
+  }
+  .queue-row:last-child{border-bottom:none}
+  .queue-row .qs{flex:1; min-width:240px}
+  .queue-row .qsent{color:var(--ink)}
+  .badge-v{
+    font-size:11px; font-weight:650; color:var(--accent-deep); background:var(--accent-soft);
+    border-radius:6px; padding:1px 7px;
+  }
+  .badge-o{
+    font-size:11px; font-weight:600; color:var(--ink2); background:var(--bg);
+    border:1px solid var(--line); border-radius:6px; padding:1px 7px;
+  }
+  .group{border:1px solid var(--ring); border-radius:var(--radius); margin-bottom:12px; overflow:hidden; background:var(--surface)}
+  .group-head{
+    display:flex; align-items:center; gap:10px; padding:10px 16px; background:var(--bg);
+    border-bottom:1px solid var(--line); font-size:13.5px;
+  }
+  .group-head b{font-size:14px}
+  .group-head .cnt{color:var(--ink2)}
+  .wb-row{
+    display:flex; align-items:center; gap:10px; padding:9px 16px; border-bottom:1px dashed var(--line);
+    font-size:13px; flex-wrap:wrap;
+  }
+  .wb-row:last-child{border-bottom:none}
+  .wb-row .ws{flex:1; min-width:230px}
+  .wform{color:var(--ink2); font-size:12.5px}
+  .wform .no{color:var(--bad); text-decoration:line-through}
+  .wform .yes{color:var(--good); font-weight:600}
+  .wb-table{width:100%; border-collapse:collapse; font-size:13px}
+  .wb-table th{
+    text-align:left; font-weight:600; color:var(--ink2); font-size:12.5px;
+    border-bottom:1px solid var(--line); padding:7px 10px; background:var(--bg);
+  }
+  .wb-table td{border-bottom:1px dashed var(--line); padding:8px 10px; vertical-align:top}
+  .wb-table td.num{font-variant-numeric:tabular-nums}
+  .et{font-size:11.5px; border:1px solid var(--line); border-radius:6px; padding:0 6px; color:var(--ink2); white-space:nowrap}
+
+  /* ---------- 学情报告 ---------- */
+  .tiles{display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:14px}
+  .tile{background:var(--surface); border:1px solid var(--ring); border-radius:var(--radius); padding:14px 16px}
+  .t-val{font-size:30px; font-weight:750; line-height:1.15}
+  .t-label{font-size:12.5px; color:var(--ink2); margin-top:2px}
+  .t-delta{font-size:12px; color:var(--muted); margin-top:6px}
+  .t-delta.up{color:var(--good)}
+  .chart-card h3{margin-bottom:14px}
+  .brow{
+    display:grid; grid-template-columns:118px 1fr 44px auto; gap:10px; align-items:center;
+    padding:5px 0; font-size:13px;
+  }
+  .bname{color:var(--ink); text-align:right; white-space:nowrap}
+  .btrack{background:#f0efe9; border-radius:0 4px 4px 4px; height:12px; position:relative}
+  .bfill{position:absolute; left:0; top:0; bottom:0; background:var(--accent); border-radius:0 4px 4px 0}
+  .bval{font-variant-numeric:tabular-nums; color:var(--ink); font-weight:600}
+  .segbar{display:flex; gap:2px; height:14px; border-radius:4px; overflow:hidden}
+  .sseg{height:100%}
+  .legend{display:flex; gap:18px; flex-wrap:wrap; margin-top:12px; font-size:12.5px; color:var(--ink2)}
+  .legend span{display:flex; align-items:center; gap:6px}
+  .legend b{color:var(--ink); font-variant-numeric:tabular-nums}
+  .word-chips{display:flex; gap:8px; flex-wrap:wrap}
+  .wchip{border:1px solid var(--line); background:var(--bg); border-radius:999px; padding:4px 12px; font-size:13px}
+  .wchip b{color:var(--ink)}
+  .wchip .c{color:var(--bad); font-weight:650}
+  .exp-row{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px}
+  .backup-note{
+    font-size:13px; color:var(--warn-ink); background:var(--warn-bg); border:1px solid var(--warn-line);
+    border-radius:8px; padding:8px 12px; margin-bottom:10px;
+  }
+  .export .note{line-height:1.7}
+
+  /* ---------- 方法页 ---------- */
+  .steps3{display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px}
+  .step3{border:1px solid var(--line); border-radius:8px; padding:12px 14px; background:var(--bg)}
+  .step3 .n{
+    display:inline-flex; width:22px; height:22px; border-radius:50%; background:var(--accent); color:#fff;
+    align-items:center; justify-content:center; font-size:12px; font-weight:700; margin-bottom:8px;
+  }
+  .step3 b{display:block; font-size:14px; margin-bottom:4px}
+  .step3 p{font-size:12.5px; color:var(--ink2); line-height:1.7}
+  .cheat-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px}
+  .cheat-card{border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--surface)}
+  .cheat-g{font-size:13px; font-weight:700; background:var(--accent-soft); color:var(--accent-deep); padding:6px 12px}
+  .cheat-t{width:100%; border-collapse:collapse; font-size:12.5px}
+  .cheat-t td{padding:5px 12px; border-top:1px dashed var(--line); line-height:1.55; vertical-align:top}
+  .cheat-t td:first-child{color:var(--ink); width:56%}
+  .cheat-t td:last-child{color:var(--ink2)}
+  .ex-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:12px}
+  .ex{border:1px solid var(--line); border-radius:8px; padding:14px 16px; background:var(--bg)}
+  .ex-head{display:flex; align-items:center; gap:8px; margin-bottom:10px}
+  .ex-head b{font-size:13.5px}
+  .method-foot{margin-top:4px}
+
+  /* ---------- 悬浮层 / 提示 ---------- */
+  .modal-backdrop{
+    position:fixed; inset:0; background:rgba(11,11,11,.35); z-index:50;
+    display:flex; align-items:flex-start; justify-content:center; padding:6vh 16px;
+  }
+  .modal{
+    background:var(--surface); border-radius:12px; width:min(880px,94vw); max-height:84vh; overflow:auto;
+    padding:18px 22px; border:1px solid var(--ring);
+  }
+  .modal-head{display:flex; align-items:center; gap:10px; margin-bottom:14px}
+  .modal-head b{font-size:16px}
+  .modal-head .x{margin-left:auto; border:1px solid var(--line); background:var(--surface);
+    border-radius:8px; width:30px; height:30px; font-size:15px}
+  #toast{
+    position:fixed; left:50%; bottom:26px; transform:translateX(-50%) translateY(16px);
+    background:var(--ink); color:#fff; border-radius:8px; padding:9px 16px; font-size:13px;
+    opacity:0; pointer-events:none; transition:opacity .18s, transform .18s; z-index:70; max-width:80vw;
+  }
+  #toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+  #tip{
+    position:fixed; z-index:60; background:var(--ink); color:#fff; font-size:12.5px; line-height:1.5;
+    border-radius:6px; padding:6px 10px; pointer-events:none; max-width:280px;
+  }
+  footer{
+    max-width:1060px; margin:0 auto; padding:0 20px 34px; color:var(--muted); font-size:12px; line-height:1.8;
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><b>适当形式填空 · 步骤训练</b><span class="tag">天津中考</span></div>
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-view="view-practice">练习模式</button>
+    <button class="tab" data-view="view-quiz">测验模式</button>
+    <button class="tab" data-view="view-wrongbook">错题本<span class="badge">18</span></button>
+    <button class="tab" data-view="view-report">学情报告</button>
+    <button class="tab" data-view="view-method">方法</button>
+  </nav>
+  <div class="top-right">
+    <button class="btn mini" id="btn-cheat-top">速查表</button>
+    <span class="profile-chip">单档案 · <b>小林</b>（初二）</span>
+  </div>
+</header>
+<main>
+<!-- ================= 练习模式 ================= -->
+<section class="view" id="view-practice">
+  <div class="view-head">
+    <div>
+      <h2>练习模式<span class="mode-tag">分步引导 · 全链路对才算过关</span></h2>
+      <p class="sub">每题固定三步：判词性 → 选考点 → 填形式。步骤渐进出现：走完一步、收敛成一行，再展开下一步（未到的步只留灰色细线）；步骤选错会被拦截并给线索（q4），错因按步骤记入错题本。卡住时可点题目旁的"标成分"——只在原句上标句子成分，不给词性 / 考点 / 答案。</p>
+    </div>
+    <div class="entry-filters">
+      <label>考点
+        <select id="f-point">
+          <option value="全部">全部考点</option>
+          <option>形容词</option><option>名词</option><option>动词</option>
+          <option>代词</option><option>数词</option><option>所有格</option>
+          <option>否定前缀</option><option>主谓一致</option><option>非谓语</option>
+        </select>
+      </label>
+      <label>难度
+        <span class="seg" id="f-diff">
+          <button data-v="全部" class="on">全部</button>
+          <button data-v="基础">基础</button>
+          <button data-v="中考">中考</button>
+        </span>
+      </label>
+    </div>
+  </div>
+  <div class="p-progress" id="p-progress"></div>
+  <div id="p-body"></div>
+</section>
+
+<!-- ================= 测验模式 ================= -->
+<section class="view" id="view-quiz" hidden>
+  <div class="view-head">
+    <div>
+      <h2>测验模式<span class="mode-tag">模拟真实考试 · 无提示 · 交卷后判分</span></h2>
+      <p class="sub">连续作答，不判步骤、不给线索；交卷后出分并把错题送回错题本。测验只记对错（含拼写归因），"步骤错"只在练习模式记录（q1 数据口径）。</p>
+    </div>
+  </div>
+  <div class="quiz-bar">
+    <span class="timer" id="q-timer">00:00</span>
+    <span>建议用时 10 分钟</span>
+    <span id="q-answered">已答 0 / 5</span>
+    <div class="sheet" id="q-sheet"></div>
+  </div>
+  <div id="q-body"></div>
+  <div class="quiz-submit" id="q-submitbar">
+    <button class="btn primary" id="q-submit" disabled>交卷判分</button>
+    <span class="note" id="q-submit-note">答完全部 5 题后可交卷</span>
+  </div>
+  <div id="q-result" hidden></div>
+</section>
+
+<!-- ================= 错题本 ================= -->
+<section class="view" id="view-wrongbook" hidden>
+  <div class="view-head">
+    <div>
+      <h2>错题本<span class="mode-tag">学生复习 · 老师指导</span></h2>
+      <p class="sub">每条错题按"单词 × 考点 × 错因"记录；错题自动进待重做队列，重做全链路对才移出。</p>
+    </div>
+  </div>
+  <div class="wb-head">
+    <span class="seg lg" id="wb-toggle">
+      <button data-v="point" class="on">按考点分组</button>
+      <button data-v="word">按单词列表</button>
+    </span>
+    <span class="note">默认按考点分组（薄弱点排序一目了然）；切到单词列表可回答"某个词错过几次"（q5 双维度）</span>
+  </div>
+
+  <div class="card" id="wb-queue">
+    <h3>待重做 · 6 题<span class="sub-tag">重做时优先出没做过的同考点变式题（q8），重做又错 → 回到队列并排在最前</span></h3>
+    <div class="queue-row"><span class="badge-v">变式 · 未做过</span><span class="kp tag">形容词变副词</span>
+      <span class="qs qsent">He did ______ (bad) in the math exam.</span>
+      <button class="btn mini redo">重做</button></div>
+    <div class="queue-row"><span class="badge-o">原题 · 已隔 1 天</span><span class="kp tag">形容词变副词</span>
+      <span class="qs qsent">It rained ______ (heavy) last night. <span class="wform">（你错过 2 次）</span></span>
+      <button class="btn mini redo">重做</button></div>
+    <div class="queue-row"><span class="badge-v">变式 · 未做过</span><span class="kp tag">名词单复数</span>
+      <span class="qs qsent">Two ______ (family) live in this building.</span>
+      <button class="btn mini redo">重做</button></div>
+    <div class="queue-row"><span class="badge-v">变式 · 未做过</span><span class="kp tag">非谓语</span>
+      <span class="qs qsent">Would you like ______ (go) shopping with me?</span>
+      <button class="btn mini redo">重做</button></div>
+    <div class="queue-row"><span class="badge-o">原题 · 已隔 2 天</span><span class="kp tag">数词</span>
+      <span class="qs qsent">September is the ______ (nine) month of the year.</span>
+      <button class="btn mini redo">重做</button></div>
+    <div class="queue-row"><span class="badge-o">原题 · 可重做</span><span class="kp tag">主谓一致</span>
+      <span class="qs qsent">Look! The children ______ (play) football on the playground.</span>
+      <button class="btn mini redo">重做</button></div>
+  </div>
+
+  <div id="wb-point">
+    <div class="group">
+      <div class="group-head"><b>形容词变副词</b><span class="cnt">5 条错题</span><span class="tag wtag">薄弱考点</span>
+        <button class="btn mini" style="margin-left:auto">只练这个考点</button></div>
+      <div class="wb-row"><span class="ws qsent">It rained ______ (heavy) last night.</span>
+        <span class="wform"><span class="no">heavyly</span> → <span class="yes">heavily</span></span>
+        <span class="et">拼写错 · y 变 i 规则</span><span class="note">12-01</span><button class="btn mini redo">重做</button></div>
+      <div class="wb-row"><span class="ws qsent">He did ______ (bad) in the math exam.</span>
+        <span class="wform"><span class="no">bad</span> → <span class="yes">badly</span></span>
+        <span class="et">形式错 · 规则没套对</span><span class="note">12-02</span><button class="btn mini redo">重做</button></div>
+      <div class="wb-row"><span class="ws qsent">Luckily, he wasn't hurt ______ (bad).（变式句）</span>
+        <span class="wform"><span class="no">lucky</span> → <span class="yes">luckily</span></span>
+        <span class="et">拼写错 · y 变 i 规则</span><span class="note">11-30</span><button class="btn mini redo">重做</button></div>
+    </div>
+    <div class="group">
+      <div class="group-head"><b>名词单复数</b><span class="cnt">3 条错题</span></div>
+      <div class="wb-row"><span class="ws qsent">Lucy is one of the best ______ (student) in our class.</span>
+        <span class="wform"><span class="no">student</span> → <span class="yes">students</span></span>
+        <span class="et">考点判错</span><span class="note">11-29</span><button class="btn mini redo">重做</button></div>
+      <div class="wb-row"><span class="ws qsent">Two ______ (family) live in this building.</span>
+        <span class="wform"><span class="no">familys</span> → <span class="yes">families</span></span>
+        <span class="et">拼写错 · y 变 i 规则</span><span class="note">11-27</span><button class="btn mini redo">重做</button></div>
+      <div class="wb-row"><span class="ws qsent">Look, there are lots of ______ (sheep) on the hill.</span>
+        <span class="wform"><span class="no">sheeps</span> → <span class="yes">sheep</span></span>
+        <span class="et">形式错 · 不规则复数</span><span class="note">11-25</span><button class="btn mini redo">重做</button></div>
+    </div>
+    <div class="group">
+      <div class="group-head"><b>非谓语（动名词作宾语）</b><span class="cnt">2 条错题</span></div>
+      <div class="wb-row"><span class="ws qsent">I enjoy ______ (read) books on weekends.</span>
+        <span class="wform"><span class="no">read</span> → <span class="yes">reading</span></span>
+        <span class="et">形式错</span><span class="note">12-02</span><button class="btn mini redo">重做</button></div>
+      <div class="wb-row"><span class="ws qsent">What about ______ (go) swimming this afternoon?</span>
+        <span class="wform"><span class="no">go</span> → <span class="yes">going</span></span>
+        <span class="et">考点判错</span><span class="note">11-26</span><button class="btn mini redo">重做</button></div>
+    </div>
+    <p class="note" style="margin-top:4px">分组按错题数排序，最薄弱的考点排最上面；"只练这个考点"会带过滤条件回到练习模式。</p>
+  </div>
+
+  <div id="wb-word" hidden>
+    <div class="card">
+      <table class="wb-table">
+        <thead><tr><th>单词</th><th>错过</th><th>考点</th><th>最近错因</th><th>最后错于</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><b>heavy</b></td><td class="num">3</td><td>形容词变副词</td><td><span class="et">拼写错 · y 变 i 规则</span></td><td class="num">12-01</td><td><button class="btn mini redo">重做</button></td></tr>
+          <tr><td><b>student</b></td><td class="num">2</td><td>名词单复数</td><td><span class="et">考点判错</span></td><td class="num">11-29</td><td><button class="btn mini redo">重做</button></td></tr>
+          <tr><td><b>read</b></td><td class="num">2</td><td>非谓语</td><td><span class="et">形式错</span></td><td class="num">12-02</td><td><button class="btn mini redo">重做</button></td></tr>
+          <tr><td><b>nine</b></td><td class="num">2</td><td>数词</td><td><span class="et">拼写错 · 去 e 加 th</span></td><td class="num">12-01</td><td><button class="btn mini redo">重做</button></td></tr>
+          <tr><td><b>family</b></td><td class="num">1</td><td>名词单复数</td><td><span class="et">拼写错 · y 变 i 规则</span></td><td class="num">11-27</td><td><button class="btn mini redo">重做</button></td></tr>
+          <tr><td><b>polite</b></td><td class="num">1</td><td>否定前缀</td><td><span class="et">形式错 · 前缀用错</span></td><td class="num">11-24</td><td><button class="btn mini redo">重做</button></td></tr>
+        </tbody>
+      </table>
+      <p class="note" style="margin-top:10px">老师视角：这张表直接回答"这个学生哪个词反复错"；每个单词的详情里保留完整句子、考点与全部错因记录。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 学情报告 ================= -->
+<section class="view" id="view-report" hidden>
+  <div class="view-head">
+    <div>
+      <h2>学情报告<span class="mode-tag">薄弱考点 · 错词 · 错因分布</span></h2>
+      <p class="sub">给学生复盘、给老师定指导方向；数据出口同时解决"老师怎么看"和"数据怎么防丢"（q7）。</p>
+    </div>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="t-val">86</div><div class="t-label">已练题数</div><div class="t-delta">近 7 天 +12</div></div>
+    <div class="tile"><div class="t-val">62%</div><div class="t-label">总正确率</div><div class="t-delta up">近 7 天 68%，在回升</div></div>
+    <div class="tile"><div class="t-val">18</div><div class="t-label">错题本</div><div class="t-delta">待重做 6 题</div></div>
+    <div class="tile"><div class="t-val">5</div><div class="t-label">连对纪录</div><div class="t-delta">当前连对 2</div></div>
+  </div>
+
+  <div class="card chart-card">
+    <h3>薄弱考点排序<span class="sub-tag">正确率由低到高 · 低于 60% 为薄弱 · 悬停看练习量</span></h3>
+    <div class="brow" data-tip="形容词变副词 · 练 12 题 · 对 5 题"><span class="bname">形容词变副词</span><span class="btrack"><span class="bfill" style="width:42%"></span></span><span class="bval">42%</span><span class="tag wtag">薄弱</span></div>
+    <div class="brow" data-tip="非谓语 · 练 8 题 · 对 4 题"><span class="bname">非谓语</span><span class="btrack"><span class="bfill" style="width:50%"></span></span><span class="bval">50%</span><span class="tag wtag">薄弱</span></div>
+    <div class="brow" data-tip="数词 · 练 12 题 · 对 7 题"><span class="bname">数词</span><span class="btrack"><span class="bfill" style="width:58%"></span></span><span class="bval">58%</span><span class="tag wtag">薄弱</span></div>
+    <div class="brow" data-tip="名词单复数 · 练 17 题 · 对 11 题"><span class="bname">名词单复数</span><span class="btrack"><span class="bfill" style="width:65%"></span></span><span class="bval">65%</span><span></span></div>
+    <div class="brow" data-tip="主谓一致 · 练 7 题 · 对 5 题"><span class="bname">主谓一致</span><span class="btrack"><span class="bfill" style="width:71%"></span></span><span class="bval">71%</span><span></span></div>
+    <div class="brow" data-tip="否定前缀 · 练 9 题 · 对 7 题"><span class="bname">否定前缀</span><span class="btrack"><span class="bfill" style="width:76%"></span></span><span class="bval">76%</span><span></span></div>
+    <div class="brow" data-tip="代词 · 练 10 题 · 对 8 题"><span class="bname">代词</span><span class="btrack"><span class="bfill" style="width:79%"></span></span><span class="bval">79%</span><span></span></div>
+    <div class="brow" data-tip="所有格 · 练 6 题 · 对 5 题"><span class="bname">所有格</span><span class="btrack"><span class="bfill" style="width:83%"></span></span><span class="bval">83%</span><span></span></div>
+    <div class="brow" data-tip="动词时态 · 练 8 题 · 对 7 题"><span class="bname">动词时态</span><span class="btrack"><span class="bfill" style="width:88%"></span></span><span class="bval">88%</span><span></span></div>
+  </div>
+
+  <div class="card chart-card">
+    <h3>错因分布<span class="sub-tag">近 30 条错题 · 悬停看数量</span></h3>
+    <div class="segbar" role="img" aria-label="错因分布：词性判错8，考点判错5，形式错11，拼写错6">
+      <span class="sseg" style="width:27%;background:var(--s1)" data-tip="词性判错 · 8 条"></span>
+      <span class="sseg" style="width:16%;background:var(--s2)" data-tip="考点判错 · 5 条"></span>
+      <span class="sseg" style="width:37%;background:var(--s3)" data-tip="形式错 · 11 条"></span>
+      <span class="sseg" style="width:20%;background:var(--s4)" data-tip="拼写错 · 6 条"></span>
+    </div>
+    <div class="legend">
+      <span><i class="sw s1"></i>词性判错 <b>8</b></span>
+      <span><i class="sw s2"></i>考点判错 <b>5</b></span>
+      <span><i class="sw s3"></i>形式错 <b>11</b></span>
+      <span><i class="sw s4"></i>拼写错 <b>6</b></span>
+    </div>
+    <p class="note" style="margin-top:10px">错因四类来自 q3/q4：词性判错、考点判错只在练习模式产生；形式错、拼写错两类模式都产生。词性判错多 → 回方法页补成分分析；拼写错多 → 背规则表。</p>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom:12px">高频错词</h3>
+    <div class="word-chips">
+      <span class="wchip"><b>heavy</b> <span class="c">×3</span></span>
+      <span class="wchip"><b>student</b> <span class="c">×2</span></span>
+      <span class="wchip"><b>read</b> <span class="c">×2</span></span>
+      <span class="wchip"><b>nine</b> <span class="c">×2</span></span>
+      <span class="wchip"><b>family</b> <span class="c">×1</span></span>
+      <span class="wchip"><b>polite</b> <span class="c">×1</span></span>
+      <span class="wchip"><b>lucky</b> <span class="c">×1</span></span>
+    </div>
+  </div>
+
+  <div class="card export">
+    <h3 style="margin-bottom:12px">数据出口（q7）</h3>
+    <div class="exp-row">
+      <button class="btn primary" id="btn-exp-json">导出备份（JSON）</button>
+      <button class="btn" id="btn-exp-report">导出学情报告（给老师）</button>
+      <button class="btn" id="btn-imp">导入备份恢复</button>
+      <input type="file" id="import-file" accept=".json,application/json" hidden>
+    </div>
+    <div class="backup-note">上次备份：2026-11-30（3 天前）· 建议每周导出一次，清缓存/换浏览器前务必先备份</div>
+    <p class="note">数据存于本机浏览器 localStorage，单档案（v1，q12）。备份 JSON 在换设备、换浏览器时导入即可恢复全部错题与记录；报告文件是可直接阅读的文本，微信发给老师即可打开。</p>
+  </div>
+</section>
+
+<!-- ================= 方法页 ================= -->
+<section class="view" id="view-method" hidden>
+  <div class="view-head">
+    <div>
+      <h2>方法<span class="mode-tag">总纲 · 成分图解完整例题 · 线索速查表</span></h2>
+      <p class="sub">把"判词性 → 定考点 → 定形式"讲成一套方法；先用一道难题把成分图解完整走一遍（着色标注 + 空格高亮 + 判定依据）。做题界面右上角的"速查表"打开的就是下面这份内容（q11）。</p>
+    </div>
+    <button class="btn mini" id="btn-cheat-method">打开速查表悬浮层（做题时所见）</button>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom:12px">步骤链总纲</h3>
+    <div class="steps3">
+      <div class="step3"><span class="n">1</span><b>判词性</b><p>看空格在句中缺什么成分、修饰谁：主语/宾语位置 → 名词或代词；实义动词前后修饰 → 副词；系动词后表语 → 形容词。先定词性，再谈变形。</p></div>
+      <div class="step3"><span class="n">2</span><b>定考点</b><p>用关键词线索锁定考点：than → 比较级；one of → 复数；情态动词 → 原形；enjoy → doing。线索表见下方速查表。</p></div>
+      <div class="step3"><span class="n">3</span><b>套规则得形式</b><p>按考点的变形规则写出形式，并检查拼写规则：变 y 为 i、双写尾字母、去 e 加后缀、不规则变化表。</p></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom:4px">成分图解 · 完整走一遍（难题示例）<span class="sub-tag">主系表着色标注 + 空格位置高亮 + 一句判定依据 · 难题解析里默认展开的就是这张图</span></h3>
+    <div id="demo-example"></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom:12px">线索速查表<span class="sub-tag">按词性分组 · 判完词性后来这里找考点</span></h3>
+    <div class="cheat-grid" id="method-cheat"></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom:12px">解析怎么讲 · 两个档位（q6）</h3>
+    <div class="ex-grid">
+      <div class="ex">
+        <div class="ex-head"><b>线索档 · 多数题用</b><span class="tag neutral">不画图</span></div>
+        <div class="sentence">It rained <span class="blank" style="min-width:84px">&nbsp;</span> last night. <span class="given">所给词 heavy</span></div>
+        <ul class="clues" style="margin-top:8px">
+          <li data-n="1">rained 是实义动词 → 空格修饰动词 → 用副词</li>
+          <li data-n="2">heavy 变副词：辅音字母 + y → 变 y 为 i 加 -ly → <b>heavily</b></li>
+        </ul>
+      </div>
+      <div class="ex">
+        <div class="ex-head"><b>图解档 · 难题用</b><span class="tag hard">需成分分析</span></div>
+        <div class="diagram" style="margin-top:4px; margin-bottom:10px">
+          <div class="dg-sentence"><span class="dg-sub">The flowers<i>主语</i></span><span class="dg-link">smell<i>系动词</i></span><span class="dg-blank">sweet<i>表语（形容词）</i></span><span>.</span></div>
+          <div class="dg-legend"><span><i class="sw s1"></i>主语</span><span><i class="sw s2"></i>系动词</span><span><i class="sw s3"></i>表语</span></div>
+        </div>
+        <p style="font-size:13px; color:var(--ink2); line-height:1.7"><b style="color:var(--ink)">判定依据：</b>smell 在这里是系动词（同 look / sound / feel），主系表结构的表语必须用形容词——填 <b style="color:var(--ink)">sweet</b>，不填 sweetly。</p>
+        <p class="note" style="margin-top:8px">↑ 这是解析里的图解样式；空格高亮的完整例题（含三步走）见上方"成分图解 · 完整走一遍"卡片。</p>
+      </div>
+    </div>
+  </div>
+
+  <p class="note method-foot">首访先看一遍本页（已读标记：12-01）；之后随时从顶栏进入，做题中被拦截时也可以一键打开同一份速查表。</p>
+</section>
+
+<!-- ================= 速查表悬浮层 ================= -->
+<div class="modal-backdrop" id="cheat-modal" hidden>
+  <div class="modal" role="dialog" aria-label="线索速查表">
+    <div class="modal-head"><b>线索速查表</b><span class="note">做题时可随时打开 · 内容与方法页一致（q11）</span>
+      <button class="x" id="cheat-close" aria-label="关闭">×</button></div>
+    <div class="cheat-grid" id="cheat-body"></div>
+  </div>
+</div>
+
+<!-- v3：练习模式的"看道难题示例"悬浮层撤掉——成分图解移到题卡上的"标成分"开关（做题中的提示形态）；
+     方法页的完整例题卡、难题解析里的图解保持不变 -->
+
+<div id="toast" hidden></div>
+<div id="tip" hidden></div>
+</main>
+<footer>
+  原型（grill-with-ui · v3）· 内置演示数据，不代表真实学习记录 · 正式版内置 50 题（按考频配比 q2、难度 基础:中考≈3:7 q9），变式组字段已预留（q10）· 数据存本机 localStorage，v1 单档案（q12）
+</footer>
+<script>
+/* ================= 数据 ================= */
+const CHEAT=[
+ {g:'形容词',rows:[['be / look / sound / feel / smell / taste / get / become 后','表语用形容词'],['名词前面','形容词修饰名词'],['than','比较级'],['much / even / a little','加强比较级'],['the +（in / of…）范围','最高级']]},
+ {g:'副词',rows:[['实义动词之后（修饰动作）','用副词'],['修饰整句（句首 / 句尾）','用副词']]},
+ {g:'名词',rows:[['a / an / the 后','用名词'],['介词后','用名词'],['one of …','复数名词'],['many / few 后','复数'],['much / little 后','不可数'],['every / each 后','单数']]},
+ {g:'动词',rows:[['情态动词 / to 后','原形'],['enjoy / finish / practise 后','doing'],['主语三单 + 一般现在时','动词加 s / es'],['yesterday / last… / now / Look!','先定时态再定形式']]},
+ {g:'代词',rows:[['作主语','主格（I / he / they）'],['动词、介词后','宾格（me / him / them）'],['名词前面','形容词性物主（my / his）'],['后面无名词','名词性物主（mine / his）']]},
+ {g:'数词',rows:[['"第几" / the 后','序数词'],['表数量','基数词'],['nine→ninth、twelve→twelfth','不规则拼写']]},
+ {g:'所有格',rows:[['"某某的"',"名词加 's"],['of + 名词','无生命所有格']]},
+ {g:'否定前缀',rows:[['构成反义','un- / im- / in- / dis-'],['p / b / m 开头的词根','用 im-（impolite）']]},
+ {g:'非谓语',rows:[['作主语、宾语','doing'],['表目的','to do'],['介词后','doing']]}
+];
+const POS=['名词','动词','形容词','副词','代词','数词'];
+const PRACTICE=[
+ {id:'p1',diff:'基础',group:'名词',hard:false,
+  pre:'Lucy is one of the best ',post:' in our class.',given:'student',
+  pos:'名词',posHint:'空格前是 the best（形容词），形容词后面修饰的是____词？再看 of 后面接什么。',
+  point:'名词单复数',pointOptions:['名词单复数','名词所有格','数词变序数词','否定前缀'],
+  pointHint:'关键词是 one of（"……之一"）：of 后面接复数名词——所以这里考单复数。',
+  answer:'students',
+  wrong:{'student':{type:'形式错',rule:'考点选对了（one of + 复数），但形式没变形：student → students'},
+         'studentes':{type:'拼写错',rule:'student 以辅音字母结尾，直接加 -s：students'}},
+  clues:['one of + 复数名词 → students','the best 修饰名词 → 空格是名词','student 是规则变化，直接 +s'],
+  parts:[
+   {t:'Lucy',c:'subj',label:'主语'},
+   {t:'is',c:'pred',label:'系动词'},
+   {t:'one of the best',blank:true,label:'表语位置'},
+   {t:'in our class',c:'attrib',label:'定语'}]},
+ {id:'p2',diff:'中考',group:'形容词',hard:false,
+  pre:'It rained ',post:' last night.',given:'heavy',
+  pos:'副词',posHint:'空格前的 rained 是实义动词——修饰动词的应该是____词？（速查表：实义动词之后 → 用副词）',
+  point:'形容词变副词',pointOptions:['形容词变副词','形容词比较级','形容词最高级','名词单复数'],
+  pointHint:'句子里没有 than，也没有比较范围；空格修饰的是动词 rained → 考形容词变副词。',
+  answer:'heavily',
+  wrong:{'heavyly':{type:'拼写错',rule:'heavy 以"辅音字母 + y"结尾，要先变 y 为 i 再加 -ly：heavy → heav-i-ly'},
+         'heavly':{type:'拼写错',rule:'漏了变 y 为 i：heavy 的副词是 heav + i + ly = heavily'},
+         'heavy':{type:'形式错',rule:'所给词是形容词原形；修饰动词 rained 要用它的副词形式'}},
+  clues:['rained 是实义动词 → 空格修饰动词 → 用副词','heavy 变副词：辅音字母 + y → 变 i 加 -ly → heavily','last night 是时间状语，不影响词形'],
+  parts:[
+   {t:'It',c:'subj',label:'主语'},
+   {t:'rained',c:'pred',label:'谓语'},
+   {t:'',blank:true,label:'状语位置'},
+   {t:'last night',c:'adv',label:'时间状语'}]},
+ {id:'p3',diff:'中考',group:'形容词',hard:true,
+  pre:'The flowers smell ',post:' in the garden.',given:'sweet',
+  pos:'形容词',posHint:'smell 在这里不是"闻"这个动作，而是"闻起来"——它和 look、sound 是同一类动词。这类动词后面缺什么成分？',
+  point:'系动词后接形容词',pointOptions:['系动词后接形容词','形容词变副词','形容词比较级','形容词最高级'],
+  pointHint:'smell 是系动词，后面接的是表语——主系表结构的表语用形容词还是副词？',
+  answer:'sweet',
+  wrong:{'sweetly':{type:'形式错',rule:'sweetly 是副词，副词不能作表语；主系表结构（The flowers / smell / ____）必须用形容词 sweet——这正是这题的陷阱'},
+         'sweetest':{type:'形式错',rule:'句中没有比较范围（of all / in the park），不用最高级'}},
+  clues:['smell 是系动词（同 look / sound / feel）→ 后接形容词作表语','所给词 sweet 本身就是形容词——考点在"敢不敢填原形"','这题需要成分分析 → 解析配主系表图解'],
+  parts:[
+   {t:'The flowers',c:'subj',label:'主语'},
+   {t:'smell',c:'pred',label:'系动词'},
+   {t:'',blank:true,label:'表语位置'},
+   {t:'in the garden',c:'adv',label:'状语'}],
+  diagram:{subj:'The flowers',link:'smell',blank:'sweet',why:'smell 是系动词，主系表结构的表语必须用形容词——填 sweet，不填 sweetly。'}}
+];
+const QUIZ=[
+ {pre:'Two ',post:' live in this building.',given:'family',answer:'families',diff:'基础',kp:'名词单复数',
+  wrong:{'familys':'拼写错 · 变 y 为 i 加 es','family':'形式错 · two 后接复数名词'}},
+ {pre:'I enjoy ',post:' books on weekends.',given:'read',answer:'reading',diff:'中考',kp:'非谓语（动名词作宾语）',
+  wrong:{'read':'形式错 · enjoy 后接 doing'}},
+ {pre:'September is the ',post:' month of the year.',given:'nine',answer:'ninth',diff:'基础',kp:'数词（基数词变序数词）',
+  wrong:{'nineth':'拼写错 · nine 去 e 加 th','nine':'形式错 · the 后接序数词'}},
+ {pre:"It's ",post:' to talk with your mouth full.',given:'polite',answer:'impolite',diff:'中考',kp:'否定前缀',
+  wrong:{'unpolite':'形式错 · p 开头用 im-','polite':'形式错 · 句意需要否定'}},
+ {pre:'Look! The children ',post:' football on the playground.',given:'play',answer:'are playing',diff:'基础',kp:'主谓一致 · 进行时',
+  wrong:{'playing':'形式错 · 主语复数 → are playing','is playing':'形式错 · the children 是复数','play':'形式错 · Look! 提示进行时'}}
+];
+
+/* ================= 通用 ================= */
+const $=s=>document.querySelector(s);
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let toastTimer=null;
+function toast(msg){const el=$('#toast'); el.textContent=msg; el.hidden=false;
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>{el.hidden=true},2800);}
+function showView(id){
+  document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==id);
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.view===id));
+  if(id==='view-quiz'){ if(!qDone) startQTimer(); } else stopQTimer();
+  window.scrollTo({top:0});
+}
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showView(t.dataset.view));
+
+function cheatHTML(){return CHEAT.map(c=>`
+  <div class="cheat-card"><div class="cheat-g">${c.g}</div>
+  <table class="cheat-t">${c.rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table></div>`).join('');}
+$('#method-cheat').innerHTML=cheatHTML();
+$('#cheat-body').innerHTML=cheatHTML();
+function openCheat(){$('#cheat-modal').hidden=false;}
+$('#btn-cheat-top').onclick=openCheat;
+$('#btn-cheat-method').onclick=openCheat;
+$('#cheat-close').onclick=()=>{$('#cheat-modal').hidden=true;};
+$('#cheat-modal').addEventListener('click',e=>{if(e.target===$('#cheat-modal'))$('#cheat-modal').hidden=true;});
+
+/* ===== 成分图解 · 完整难题示例（v3 起只用于方法页例题卡；练习模式改为题卡上的"标成分"开关） ===== */
+function demoWorkedHTML(){
+  return `
+  <div class="q-meta" style="margin-bottom:8px"><span class="tag hard">难题 · 需要成分分析</span>
+    <span class="tag kp">系动词后接形容词</span><span class="tag dark">中考难度</span></div>
+  <div class="sentence">The music sounds <span class="blank" style="min-width:104px">&nbsp;</span> in the hall. <span class="given">所给词 beautifully（副词）</span></div>
+  <div class="diagram" style="margin-top:12px">
+    <div class="dg-title">成分图解 · 主系表着色标注（空格位置高亮）</div>
+    <div class="dg-sentence loose">
+      <span class="dg-sub">The music<i>主语</i></span>
+      <span class="dg-link">sounds<i>系动词</i></span>
+      <span class="dg-blank empty">？<i>空格 · 表语位置</i></span>
+      <span class="dg-neutral">in the hall<i>状语 · 不参与判定</i></span>
+      <span>.</span>
+    </div>
+    <div class="dg-legend"><span><i class="sw s1"></i>主语</span><span><i class="sw s2"></i>系动词</span>
+      <span><i class="sw s3"></i>表语（空格）</span><span><i class="sw sn"></i>其他成分</span></div>
+    <div class="dg-why"><b>判定依据：</b>空格前的 sounds 是系动词 → 这里缺<b>表语</b> → 表语必须用<b>形容词</b>；beautifully 是副词，进不了表语位置 → 去掉 -ly，填 <b>beautiful</b>。</div>
+  </div>
+  <ol class="demo-steps">
+    <li data-n="判词性"><b>sounds 是系动词</b>（同 look / smell / feel）→ 空格缺表语 → 这里要<b>形容词</b>，不是副词</li>
+    <li data-n="定考点">系动词后接形容词 → 考点「系动词后接形容词」（速查表 · 形容词组第 1 条）</li>
+    <li data-n="定形式">所给词 beautifully 是副词 → 去掉 -ly 还原成形容词 → 填 <b>beautiful</b></li>
+  </ol>
+  <p class="note" style="margin-top:10px">只有难题（q6）才配图解；简单题解析给关键词线索清单。练习模式遇到难题时，解析顶部默认展开的就是这张图——答错或点"直接看解析"也会展开，不用先答对。做题中卡在第 1 步时，用题卡上的「标成分」开关即可在原句上看成分（只标成分，不给词性 / 答案）。</p>`;
+}
+$('#demo-example').innerHTML=demoWorkedHTML();
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#cheat-modal').hidden=true;}});
+
+const tip=$('#tip');
+document.addEventListener('mousemove',e=>{
+  const t=e.target.closest('[data-tip]');
+  if(t){tip.textContent=t.dataset.tip; tip.hidden=false;
+    tip.style.left=Math.min(e.clientX+12,window.innerWidth-220)+'px';
+    tip.style.top=(e.clientY+16)+'px';}
+  else tip.hidden=true;
+});
+
+/* ================= 练习模式 · v3：步骤渐进展开 + 每步收敛成一行 + 题目处"标成分" ================= */
+let pQueue=[],pIdx=0,pFilter={point:'全部',diff:'全部'},q=null,state=null;
+const STEPNAMES={1:'判词性',2:'选考点',3:'填形式'};
+const COMPNAME={subj:'主语',pred:'谓语 / 系动词',obj:'宾语',attrib:'定语',adv:'状语'};
+const COMPSW={subj:'s1',pred:'s2',obj:'s4',attrib:'s5',adv:'sn',blank:'s3'};
+function startPractice(){
+  pQueue=PRACTICE.filter(x=>(pFilter.point==='全部'||x.group===pFilter.point)&&(pFilter.diff==='全部'||x.diff===pFilter.diff));
+  pIdx=0; renderP();
+}
+function renderP(){
+  const body=$('#p-body');
+  $('#p-progress').innerHTML=pQueue.length
+    ?`第 <b>${pIdx+1}</b> / ${pQueue.length} 题<span class="note">演示内置 ${PRACTICE.length} 道全链路题 · 正式版共 50 题，按考频（q2）与难度 3:7（q9）配比</span>`
+    :'';
+  if(!pQueue.length){
+    body.innerHTML='<div class="card empty">该筛选条件下演示题库暂无题目（原型只内置 3 道演示题）。正式版 50 题覆盖全部九个考点。</div>';
+    return;
+  }
+  q=pQueue[pIdx];
+  state={stage:1,posWrongPicks:[],pointWrongPicks:[],fillWrongPicks:[],posWrong:0,pointWrong:0,fillWrong:0,
+         intercept:0,resolved:false,marked:false,expanded:{},lastFill:'',lastWrong:null};
+  body.innerHTML=`
+  <article class="card q-card">
+    <div class="q-meta"><span class="idx">第 ${pIdx+1} 题</span><span class="tag dark">${q.diff}</span><span class="tag">${q.group}</span>
+      ${q.hard?'<span class="tag hard">难题 · 解析配成分图解</span>':''}<span class="tag neutral">练习模式 · 每步拦截（q4）</span></div>
+    <div class="mark-row">
+      <button class="btn mini" id="p-mark">标成分</button>
+      <span class="note">题目处的成分提示：点击后在原句上标色，只给句子成分（空格也给成分位置），不含词性 / 考点 / 答案</span>
+    </div>
+    <div id="p-sent-wrap"></div>
+    <ol class="steprail" id="p-rail"></ol>
+    <div id="p-steps"></div>
+    <div id="p-result"></div>
+  </article>`;
+  $('#p-mark').onclick=toggleMark;
+  $('#p-steps').addEventListener('click',onStepsClick);
+  $('#p-steps').addEventListener('keydown',e=>{if(e.target.id==='p-fill'&&e.key==='Enter')submitFill();});
+  renderSentence(); renderRail(); renderSteps(true);
+}
+
+/* ---- 原句 / 标成分（v3：图解挪到题目处，只标成分，不给词性 · 考点 · 答案） ---- */
+function partHTML(p){
+  if(p.blank){
+    const hole=state.resolved?`<b>${esc(q.answer)}</b>`:'<span class="pc-hole">&nbsp;</span>';
+    return `<span class="pc pc-blank">${p.t?esc(p.t)+' ':''}${hole}<i>${p.label}</i></span>`;
+  }
+  return `<span class="pc pc-${p.c}">${esc(p.t)}<i>${p.label}</i></span>`;
+}
+function legendHTML(){
+  const seen=new Set(),out=[];
+  q.parts.forEach(p=>{
+    const k=p.blank?'blank':p.c;
+    if(seen.has(k))return; seen.add(k);
+    const name=k==='blank'?`空格 · ${p.label}`:COMPNAME[k];
+    out.push(`<span><i class="sw ${COMPSW[k]}"></i>${name}</span>`);
+  });
+  return out.join('');
+}
+function renderSentence(){
+  const w=$('#p-sent-wrap'); if(!w)return;
+  if(!state.marked){
+    const inner=state.resolved?esc(q.answer):'&nbsp;';
+    w.innerHTML=`<div class="sentence">${esc(q.pre)}<span class="blank"${state.resolved?' style="letter-spacing:normal"':''}>${inner}</span>${esc(q.post)}<span class="given">所给词 ${esc(q.given)}（原形）</span></div>`;
+    return;
+  }
+  const punc=esc((q.post.trim().match(/[.?!]$/)||['.'])[0]);
+  w.innerHTML=`<div class="sentence parts">${q.parts.map(partHTML).join(' ')}<span>${punc}</span><span class="given">所给词 ${esc(q.given)}（原形）</span></div>
+    <div class="pc-legend">${legendHTML()}</div>`;
+}
+function toggleMark(){
+  state.marked=!state.marked;
+  const b=$('#p-mark');
+  b.textContent=state.marked?'收起成分':'标成分';
+  b.classList.toggle('on',state.marked);
+  renderSentence();
+  if(state.marked)toast('已标出句子成分：空格也标了成分位置；只标成分，不提示词性 / 考点 / 答案');
+}
+
+/* ---- 步骤条：未到的步只是灰色虚点，不带文字 ---- */
+function renderRail(){
+  const item=i=>{
+    if(state.resolved||i<state.stage)return `<li class="done"><span class="sr-dot">✓</span>${STEPNAMES[i]}</li>`;
+    if(i===state.stage)return `<li class="current"><span class="sr-dot">${i}</span>${STEPNAMES[i]}</li>`;
+    return `<li class="ghost"><span class="sr-dot">${i}</span></li>`;
+  };
+  $('#p-rail').innerHTML=item(1)+'<li class="sr-arrow">→</li>'+item(2)+'<li class="sr-arrow">→</li>'+item(3)
+    +`<li class="sr-note">走完一步、收成一行，下一步才展开 · 拦截 <b>${state.intercept}</b> 次 · 全链路对才算过关</li>`;
+}
+
+/* ---- 步骤区：已定的步收敛成一行，当前步展开明细，未解锁的步只留灰色细线 ---- */
+function renderSteps(first){
+  let h='';
+  for(let i=1;i<=3;i++){
+    if(state.resolved||i<state.stage)h+=settledHTML(i);
+    else if(i===state.stage)h+=activePanelHTML(i,!first);
+    else h+='<div class="step-slot" aria-hidden="true"></div>';
+  }
+  $('#p-steps').innerHTML=h;
+}
+function activePanelHTML(i,anim){
+  const cls=`step-panel${anim?' unfold':''}`;
+  if(i===1)return `<div class="${cls}">
+    <div class="step-label">第 1 步 · 判词性 <span class="hint-where">—— 空格处需要什么词性？</span></div>
+    <div class="chiprow" id="pos-row">${POS.map(p=>`<button class="chip" data-p="${p}">${p}</button>`).join('')}</div>
+    <div class="hint" id="hint1" hidden><span class="hint-tag">拦截提示</span><span id="hint1-t"></span><button class="btn mini" data-cheat>查速查表</button></div>
+  </div>`;
+  if(i===2)return `<div class="${cls}">
+    <div class="step-label">第 2 步 · 选考点 <span class="hint-where">—— 你依据哪条线索？</span></div>
+    <div class="optlist" id="point-row">${q.pointOptions.map(o=>`<button class="opt" data-o="${o}">${o}</button>`).join('')}</div>
+    <div class="hint" id="hint2" hidden><span class="hint-tag">拦截提示</span><span id="hint2-t"></span><button class="btn mini" data-cheat>查速查表</button></div>
+  </div>`;
+  return `<div class="${cls}">
+    <div class="step-label">第 3 步 · 套规则，填形式 <span class="hint-where">—— 注意拼写规则：变 y 为 i、双写、不规则变化</span></div>
+    <div class="fillrow"><input class="fill" id="p-fill" autocomplete="off" spellcheck="false" placeholder="填适当形式">
+      <button class="btn primary" id="p-submit">提交答案</button>
+      <span class="note">判分与考试一致：忽略首尾空格与大小写，其余差异判错（q3）</span></div>
+    <div id="p-wrongbox"></div>
+  </div>`;
+}
+function summaryFor(i){
+  if(i===1){
+    const ok=!state.posWrong;
+    return {ok,html:ok?`词性：${q.pos}`
+      :`<span class="sl-no">选了${esc(state.posWrongPicks.join('、'))}</span><span class="sl-arr">→</span><span class="sl-yes">正确：${q.pos}</span>`};
+  }
+  if(i===2){
+    const ok=!state.pointWrong;
+    return {ok,html:ok?`考点：${q.point}`
+      :`<span class="sl-no">选了${esc(state.pointWrongPicks.join('、'))}</span><span class="sl-arr">→</span><span class="sl-yes">正确：${q.point}</span>`};
+  }
+  const ok=!state.fillWrong;
+  return {ok,html:ok?`形式：${esc(q.answer)}`
+    :`<span class="sl-no">填了${esc(state.fillWrongPicks.join('、'))}</span><span class="sl-arr">→</span><span class="sl-yes">正确：${esc(q.answer)}</span>`};
+}
+function settledHTML(i){
+  const s=summaryFor(i),open=!!state.expanded[i];
+  return `<div class="step-done">
+    <button class="step-line ${s.ok?'ok':'bad'}" data-step="${i}" aria-expanded="${open}">
+      <span class="sl-mark">${s.ok?'✓':'✗'}</span>
+      <span class="sl-text">${s.html}</span>
+      <span class="sl-step">第 ${i} 步 · ${STEPNAMES[i]}</span>
+      <span class="sl-chev">${open?'▴ 收起':'▾ 展开'}</span>
+    </button>
+    <div class="step-detail" id="sd-${i}" ${open?'':'hidden'}>${detailHTML(i)}</div>
+  </div>`;
+}
+function detailHTML(i){
+  if(i===1)return `
+    <div class="step-label">第 1 步 · 判词性 <span class="hint-where">—— 空格处需要什么词性？</span></div>
+    <div class="chiprow">${POS.map(p=>`<button class="chip${p===q.pos?' picked':(state.posWrongPicks.includes(p)?' miss':'')}" disabled>${p}</button>`).join('')}</div>
+    ${state.posWrong?`<div class="hint"><span class="hint-tag">拦截提示</span><span>${q.posHint}</span><button class="btn mini" data-cheat>查速查表</button></div>`:''}`;
+  if(i===2)return `
+    <div class="step-label">第 2 步 · 选考点 <span class="hint-where">—— 你依据哪条线索？</span></div>
+    <div class="optlist">${q.pointOptions.map(o=>`<button class="opt${o===q.point?' picked':(state.pointWrongPicks.includes(o)?' miss':'')}" disabled>${o}</button>`).join('')}</div>
+    ${state.pointWrong?`<div class="hint"><span class="hint-tag">拦截提示</span><span>${q.pointHint}</span><button class="btn mini" data-cheat>查速查表</button></div>`:''}`;
+  return `
+    <div class="step-label">第 3 步 · 套规则，填形式 <span class="hint-where">—— 注意拼写规则：变 y 为 i、双写、不规则变化</span></div>
+    <div class="fillrow"><input class="fill" value="${esc(state.lastFill)}" disabled autocomplete="off" spellcheck="false">
+      <span class="note">判分与考试一致：忽略首尾空格与大小写，其余差异判错（q3）</span></div>
+    ${state.lastWrong?`<div class="banner bad">判错 · 错因：${state.lastWrong.type}<span class="w">判分与考试一致，本题先按错记录（q3）</span></div>
+    <div class="attr"><span class="at-tag">规则点名：</span>${state.lastWrong.rule}</div>`:''}`;
+}
+
+/* ---- 交互：事件委托挂在 #p-steps 上，步骤区重渲染不丢 ---- */
+function onStepsClick(e){
+  const line=e.target.closest('.step-line');
+  if(line){
+    const det=document.getElementById('sd-'+line.dataset.step);
+    const open=det.hidden; det.hidden=!open;
+    line.setAttribute('aria-expanded',String(open));
+    line.querySelector('.sl-chev').textContent=open?'▴ 收起':'▾ 展开';
+    return;
+  }
+  if(e.target.closest('[data-cheat]')){openCheat();return;}
+  const chip=e.target.closest('.chip[data-p]'); if(chip&&!chip.disabled){pickPos(chip);return;}
+  const opt=e.target.closest('.opt[data-o]'); if(opt&&!opt.disabled){pickPoint(opt);return;}
+  if(e.target.closest('#p-submit')){submitFill();return;}
+  if(e.target.closest('#p-retry')){$('#p-fill').focus();return;}
+  if(e.target.closest('#p-reveal')){finishP(false);return;}
+}
+function settleStep(i){
+  state.stage=i+1;
+  renderSteps(); renderRail();
+  if(i===2){const f=$('#p-fill'); if(f)f.focus();}
+}
+function pickPos(btn){
+  if(state.resolved||state.stage!==1)return;
+  const p=btn.dataset.p;
+  if(p===q.pos){ $('#hint1').hidden=true; settleStep(1); }
+  else{
+    btn.classList.add('miss'); btn.disabled=true;
+    state.posWrongPicks.push(p); state.posWrong++; state.intercept++;
+    $('#hint1-t').textContent=q.posHint; $('#hint1').hidden=false;
+    renderRail();
+  }
+}
+function pickPoint(btn){
+  if(state.resolved||state.stage!==2)return;
+  const o=btn.dataset.o;
+  if(o===q.point){ $('#hint2').hidden=true; settleStep(2); }
+  else{
+    btn.classList.add('miss'); btn.disabled=true;
+    state.pointWrongPicks.push(o); state.pointWrong++; state.intercept++;
+    $('#hint2-t').textContent=q.pointHint; $('#hint2').hidden=false;
+    renderRail();
+  }
+}
+function submitFill(){
+  if(state.resolved||state.stage!==3)return;
+  const raw=$('#p-fill').value.trim();
+  if(!raw){toast('先填一个形式再提交');return;}
+  state.lastFill=raw;
+  const v=raw.toLowerCase().replace(/\s+/g,' ');
+  if(v===q.answer.toLowerCase()){finishP(true);return;}
+  const w=q.wrong&&q.wrong[v];
+  state.fillWrong++; state.fillWrongPicks.push(raw);
+  const type=w?w.type:'形式错';
+  const rule=w?w.rule:`对照第 2 步的考点「${q.point}」：变形规则没套对，可在解析的线索清单里逐条核对。`;
+  state.lastWrong={type,rule};
+  $('#p-wrongbox').innerHTML=`
+    <div class="banner bad">判错 · 错因：${type}<span class="w">判分与考试一致，本题先按错记录（q3）</span></div>
+    <div class="attr"><span class="at-tag">规则点名：</span>${rule}</div>
+    <div class="attr-row"><button class="btn mini" id="p-retry">再试一次</button>
+    <button class="btn mini" id="p-reveal">直接看解析（记为错）</button></div>`;
+}
+function finishP(cleanPass){
+  state.resolved=true;
+  renderSteps(); renderRail(); renderSentence();   /* 三步全部收敛成一行；原句空格落下答案 */
+  const errLog=`本次错因记录：<b>词性判错 ×${state.posWrong}</b> · <b>考点判错 ×${state.pointWrong}</b> · <b>形式/拼写错 ×${state.fillWrong}</b>（练习模式按步骤记错因，测验模式只记对错）`;
+  let banner;
+  if(cleanPass&&state.intercept===0&&state.fillWrong===0){
+    banner='<div class="banner ok">一次过关 · 全链路正确，无拦截</div>';
+  }else if(cleanPass){
+    banner=`<div class="banner ok">最终填对 · 但练习模式把中途错因记入错题本<span class="w">"全链路对才算过关"：有拦截的题会进复习清单（q4）</span></div>`;
+  }else{
+    banner=`<div class="banner bad">本题记错 · 已进错题本与待重做队列<span class="w">重做时优先出同考点变式题（q8）</span></div>`;
+  }
+  const diagram=q.hard&&q.diagram?`
+    <div class="diagram">
+      <div class="dg-title">成分图解 · 主系表着色标注（难题默认展开 · q6）</div>
+      <div class="dg-sentence"><span class="dg-sub">${q.diagram.subj}<i>主语</i></span>
+        <span class="dg-link">${q.diagram.link}<i>系动词</i></span>
+        <span class="dg-blank">${q.diagram.blank}<i>表语（形容词）</i></span><span>.</span></div>
+      <div class="dg-legend"><span><i class="sw s1"></i>主语</span><span><i class="sw s2"></i>系动词</span><span><i class="sw s3"></i>表语</span></div>
+      <div class="dg-why"><b>判定依据：</b>${q.diagram.why}</div>
+    </div>`:'';
+  $('#p-result').innerHTML=`
+    ${banner}
+    <div class="explain">
+      <div class="explain-head"><b>解析</b><span class="tag kp">${q.point}</span>
+        <span class="tag ${q.hard?'hard':'neutral'}">${q.hard?'图解档 · 成分分析':'线索档 · 关键词线索'}</span></div>
+      ${diagram}
+      <ul class="clues">${q.clues.map((c,i)=>`<li data-n="${i+1}">${c}</li>`).join('')}</ul>
+      <div class="err-log">${errLog}</div>
+      <div class="next-row">${pIdx<pQueue.length-1
+        ?'<button class="btn primary" id="p-next">下一题</button>'
+        :'<button class="btn primary" id="p-next">查看本轮小结</button>'}
+        <button class="btn" data-cheat>打开速查表</button></div>
+    </div>`;
+  $('#p-next').onclick=()=>{pIdx++; if(pIdx<pQueue.length)renderP(); else showPSummary();};
+  $('#p-result').querySelectorAll('[data-cheat]').forEach(b=>b.onclick=openCheat);
+  $('#p-result').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+function showPSummary(){
+  $('#p-progress').innerHTML='';
+  $('#p-body').innerHTML=`
+  <div class="card done-card">
+    <h3>演示题库到此为止</h3>
+    <p style="color:var(--ink2);font-size:13.5px;line-height:1.8">原型内置 3 道全链路题，完整走通了"步骤渐进展开 → 每步收敛成一行 → 拦截给线索重选"的循环（q1/q4）、拼写归因（q3）、题目处的"标成分"提示与图解解析（q6）。正式版内置 50 道主题题（按考频 q2、难度 基础:中考≈3:7 q9），并预留变式组字段供后续扩充（q10）。错题与拦截记录已写入错题本和学情报告。</p>
+    <div class="next-row"><button class="btn primary" id="p-again">再来一轮</button>
+    <button class="btn" id="p-tobook">去看错题本</button></div>
+  </div>`;
+  $('#p-again').onclick=startPractice;
+  $('#p-tobook').onclick=()=>showView('view-wrongbook');
+}
+$('#f-point').onchange=e=>{pFilter.point=e.target.value;startPractice();};
+document.querySelectorAll('#f-diff button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#f-diff button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on'); pFilter.diff=b.dataset.v; startPractice();
+});
+/* ================= 测验模式 ================= */
+let qElapsed=0,qTick=null,qDone=false;
+function fmt(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
+function startQTimer(){ if(qTick)return;
+  qTick=setInterval(()=>{qElapsed++;$('#q-timer').textContent=fmt(qElapsed);},1000);}
+function stopQTimer(){ clearInterval(qTick); qTick=null; }
+function updateAnsCount(){
+  const vals=[...document.querySelectorAll('.fill-inline')];
+  const n=vals.filter(x=>x.value.trim()!=='').length;
+  $('#q-answered').textContent=`已答 ${n} / ${vals.length}`;
+  $('#q-submit').disabled=n<vals.length;
+  $('#q-submit-note').textContent=n<vals.length?`还差 ${vals.length-n} 题`:'全部答完，可以交卷';
+}
+function initQuiz(){
+  qDone=false; qElapsed=0; $('#q-timer').textContent='00:00'; stopQTimer();
+  $('#q-body').innerHTML=QUIZ.map((it,i)=>`
+  <article class="card quiz-card">
+    <div class="q-meta"><span class="idx">第 ${i+1} 题</span><span class="tag dark">${it.diff}</span>
+      <span class="tag neutral">测验模式 · 不判步骤、不给提示</span></div>
+    <div class="sentence">${it.pre}<input class="fill-inline" data-i="${i}" autocomplete="off" spellcheck="false" aria-label="第 ${i+1} 题答案"> (${it.given}) ${it.post}</div>
+  </article>`).join('');
+  $('#q-sheet').innerHTML=QUIZ.map((_,i)=>`<span class="cell" id="cell-${i}">${i+1}</span>`).join('');
+  $('#q-result').hidden=true; $('#q-body').hidden=false; $('#q-submitbar').hidden=false;
+  document.querySelectorAll('.fill-inline').forEach(inp=>{
+    inp.addEventListener('input',()=>{
+      const i=+inp.dataset.i;
+      $('#cell-'+i).classList.toggle('answered',inp.value.trim()!=='');
+      updateAnsCount();
+    });
+  });
+  updateAnsCount();
+}
+$('#q-submit').onclick=()=>{
+  stopQTimer(); qDone=true;
+  let ok=0;
+  const rows=QUIZ.map((it,i)=>{
+    const inp=document.querySelector(`.fill-inline[data-i="${i}"]`);
+    const raw=inp.value.trim();
+    const v=raw.toLowerCase().replace(/\s+/g,' ');
+    const good=v===it.answer.toLowerCase();
+    if(good)ok++;
+    const err=!good?(it.wrong[raw.toLowerCase()]||'形式错 · 规则没套对'):null;
+    return `<div class="rrow"><span class="ridx">${i+1}</span>
+      <span class="rq">${it.pre}<b class="${good?'':'no'}" style="${good?'':'color:var(--bad)'}">${esc(raw||'—')}</b> (${it.given}) ${it.post}</span>
+      <span class="ans">正确答案 <b>${it.answer}</b></span>
+      <span class="tag ${good?'oktag':'badtag'}">${good?'对':'错'}</span>
+      ${err?`<span class="et">${err}</span>`:''}</div>`;
+  }).join('');
+  const score=Math.round(ok/QUIZ.length*100);
+  $('#q-body').hidden=true; $('#q-submitbar').hidden=true;
+  const res=$('#q-result'); res.hidden=false;
+  res.innerHTML=`
+  <div class="card">
+    <div class="hero"><div class="hero-num">${score}</div>
+      <div class="hero-side">分 · 答对 <b>${ok}</b> / ${QUIZ.length} 题 · 用时 <b>${fmt(qElapsed)}</b></div></div>
+    ${rows}
+    <p class="note" style="margin-top:12px">测验只记对错（含拼写归因），"步骤错"只在练习模式记录——两条数据线分开存（q1）。本次错题已自动进入错题本与待重做队列（q5/q8）。正式版测验为 10 题，按天津真题结构配比。</p>
+    <div class="next-row"><button class="btn primary" id="q-again">重新测验</button>
+    <button class="btn" id="q-tobook">去看错题本</button></div>
+  </div>`;
+  $('#q-again').onclick=()=>{initQuiz();startQTimer();};
+  $('#q-tobook').onclick=()=>showView('view-wrongbook');
+  res.scrollIntoView({behavior:'smooth'});
+};
+
+/* ================= 错题本 ================= */
+document.querySelectorAll('#wb-toggle button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#wb-toggle button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  $('#wb-point').hidden=b.dataset.v!=='point';
+  $('#wb-word').hidden=b.dataset.v!=='word';
+});
+document.querySelectorAll('.redo').forEach(b=>b.onclick=()=>{
+  showView('view-practice');
+  toast('重做从练习模式进入（全链路对才移出队列）；原型内置 3 道演示题，正式版优先出没做过的同考点变式题（q8）');
+});
+
+/* ================= 学情报告 · 数据出口 ================= */
+function download(name,content,mime){
+  const blob=new Blob([content],{type:mime});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+$('#btn-exp-json').onclick=()=>{
+  const backup={
+    app:'适当形式填空·步骤训练', schemaVersion:1, student:'小林', profile:'single-v1（q12）',
+    exportedAt:'2026-12-03', lastBackup:'2026-11-30',
+    stats:{done:86,accuracy:62,streakBest:5},
+    redoQueue:[
+      {variant:true, point:'形容词变副词', sentence:'He did ______ (bad) in the math exam.'},
+      {variant:false, point:'形容词变副词', sentence:'It rained ______ (heavy) last night.', missed:2},
+      {variant:true, point:'名词单复数', sentence:'Two ______ (family) live in this building.'},
+      {variant:true, point:'非谓语', sentence:'Would you like ______ (go) shopping with me?'},
+      {variant:false, point:'数词', sentence:'September is the ______ (nine) month of the year.'},
+      {variant:false, point:'主谓一致', sentence:'Look! The children ______ (play) football.'}
+    ],
+    wrongBook:[
+      {word:'heavy', point:'形容词变副词', causes:{'拼写错:y变i规则':2,'形式错':1}, lastDate:'2026-12-01'},
+      {word:'student', point:'名词单复数', causes:{'考点判错':1}, lastDate:'2026-11-29'},
+      {word:'read', point:'非谓语', causes:{'形式错':1}, lastDate:'2026-12-02'}
+    ],
+    points:[
+      {name:'形容词变副词',accuracy:42},{name:'非谓语',accuracy:50},{name:'数词',accuracy:58},
+      {name:'名词单复数',accuracy:65},{name:'主谓一致',accuracy:71},{name:'否定前缀',accuracy:76},
+      {name:'代词',accuracy:79},{name:'所有格',accuracy:83},{name:'动词时态',accuracy:88}
+    ]
+  };
+  download('学情备份-小林-2026-12-03.json',JSON.stringify(backup,null,2),'application/json');
+  toast('已导出备份 JSON：换设备/换浏览器时用"导入备份"即可恢复');
+};
+$('#btn-exp-report').onclick=()=>{
+  const lines=[
+    '学情报告 · 小林（初二） · 导出日期 2026-12-03','',
+    '一、总体：已练 86 题，总正确率 62%（近 7 天 68%，回升中），连对纪录 5。','',
+    '二、薄弱考点（正确率由低到高，低于 60% 为薄弱）：',
+    '  1. 形容词变副词  42%（练 12 对 5）',
+    '  2. 非谓语        50%（练 8 对 4）',
+    '  3. 数词          58%（练 12 对 7）','',
+    '三、错因分布（近 30 条）：形式错 11 · 词性判错 8 · 拼写错 6 · 考点判错 5',
+    '    词性判错偏多，建议回方法页补成分分析；拼写错集中在"变 y 为 i"规则。','',
+    '四、高频错词：heavy ×3 · student ×2 · read ×2 · nine ×2 · family ×1 · polite ×1','',
+    '五、待重做：6 题（练习模式重做，全链路对才移出队列；优先出同考点变式题）。','',
+    '（本报告由训练程序导出，数据存于学生本机浏览器，随备份 JSON 一并归档。）'
+  ];
+  download('学情报告-小林-2026-12-03.txt',lines.join('\n'),'text/plain');
+  toast('已导出学情报告（可读文本），微信发给老师即可');
+};
+$('#btn-imp').onclick=()=>$('#import-file').click();
+$('#import-file').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>toast('备份已读取（原型不写入 localStorage；正式版将整体恢复错题本与学情记录）');
+  r.readAsText(f); e.target.value='';
+});
+
+/* ================= 初始化 ================= */
+startPractice();
+initQuiz();
+</script>
+</body>
+</html>
