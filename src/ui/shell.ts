@@ -14,6 +14,7 @@ import {
   QUIZ_COUNT_OPTIONS,
   RECENT_MAX,
   RECENT_MIN,
+  formatDuration,
 } from '../engine'
 import { cheatFullHtml, esc } from './components'
 
@@ -375,6 +376,7 @@ function renderQuizBar(q: QuizSessionVm | null): void {
   const bar = $('q-bar')
   if (!q) {
     bar.hidden = true
+    quizStartMs = null
     return
   }
   bar.hidden = false
@@ -388,6 +390,7 @@ function renderQuizBar(q: QuizSessionVm | null): void {
     $('q-timer').textContent = q.result.durationLabel // 交卷冻结：用时出自引擎（权威计时）
     answered.hidden = true
     sheet.hidden = true
+    quizStartMs = null
   } else {
     answered.hidden = false
     answered.textContent = q.answeredLabel ?? ''
@@ -395,6 +398,8 @@ function renderQuizBar(q: QuizSessionVm | null): void {
     sheet.innerHTML = (q.sheet ?? [])
       .map((c) => `<span class="cell${c.answered ? ' answered' : ''}">${c.no}</span>`)
       .join('')
+    quizStartMs = q.startedAtMs // 走秒显示 = 引擎格式化(现在 − 引擎起点)；规则在引擎，壳只刷数字
+    refreshQuizClock()
   }
 }
 
@@ -408,7 +413,7 @@ function renderQuiz(vm: AppVm): void {
     if (phase === 'empty') {
       body.innerHTML = `<div class="card empty">
         <h3>开始一张测验卷</h3>
-        <p class="sub">模拟真实考试：连续作答、无提示、不判步骤，题卡不带考点 / 难度标签。范围内按考频配比出卷；交卷统一判分（与练习同口径），只记对 / 错进错题本。进行中速查表锁定、计时自控。</p>
+        <p class="sub">模拟真实考试：连续作答、无提示、不判步骤。范围内按考频配比出卷；交卷统一判分（与练习同口径），只记对 / 错进错题本。进行中速查表锁定、计时自控。</p>
         <div class="next-row"><button type="button" class="btn primary" id="q-start">开始测验</button></div>
       </div>`
     } else if (phase === 'answering') {
@@ -428,22 +433,23 @@ function renderQuiz(vm: AppVm): void {
   syncQuizTimer()
 }
 
-/* ---- 测验计时（壳层机制）：作答期走秒；离开视图 / 交卷停，冻结值来自引擎 vm ---- */
+/* ---- 测验计时（壳层机制，规则在引擎）：走秒显示 = 引擎格式化(现在 − 引擎起点)。 ----
+ * 计时间隔随测验视图进入/离开起停（不空转），数值按引擎起点连续累计（考试语义：
+ * 离开视图时间照算），交卷后由引擎的冻结 durationLabel 接管——单一权威，两口径不分裂。 */
 
-let quizElapsed = 0
+/** 当前作答卷的引擎开考时刻（renderQuizBar 维护）；null = 无进行中作答（不走秒） */
+let quizStartMs: number | null = null
 let quizTick: number | undefined
 
-function fmtSec(s: number): string {
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+function refreshQuizClock(): void {
+  if (quizStartMs !== null) $('q-timer').textContent = formatDuration(Date.now() - quizStartMs)
 }
 
 function syncQuizTimer(): void {
   const shouldRun = curView === VIEW_QUIZ && quizPhase === 'answering'
   if (shouldRun && quizTick === undefined) {
-    quizTick = window.setInterval(() => {
-      quizElapsed += 1
-      $('q-timer').textContent = fmtSec(quizElapsed)
-    }, 1000)
+    refreshQuizClock()
+    quizTick = window.setInterval(refreshQuizClock, 1000)
   } else if (!shouldRun && quizTick !== undefined) {
     window.clearInterval(quizTick)
     quizTick = undefined
@@ -663,12 +669,7 @@ export function initShell(engine: Engine): void {
   qBody.addEventListener('click', (e) => {
     const target = e.target as Element
     if (target.closest('#q-start') || target.closest('#q-again')) {
-      const result = engine.startQuiz()
-      if (result.ok) {
-        quizElapsed = 0 // 新卷计时从零（重开卷同）
-        $('q-timer').textContent = '00:00'
-      }
-      applyVm(result)
+      applyVm(engine.startQuiz()) // 新卷的引擎起点即计时起点，壳不另设零点
     }
   })
   // 交卷按钮在 #q-submitbar（题面外的常驻元素），单独接线

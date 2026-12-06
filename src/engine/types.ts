@@ -230,6 +230,9 @@ export interface QuizSessionVm {
   lockTag: string
   /** 建议用时提示（每题约一分钟，不强制） */
   suggestLabel: string
+  /** 开考时刻（引擎 clock 的 ms 纪元值）：壳的走秒显示 = 引擎格式化(现在 − 起点)，
+   *  计时权威在引擎、壳不做规则只刷数字；交卷后为 null（显示切换为冻结的 durationLabel） */
+  startedAtMs: number | null
   /** 交卷结果；作答期为 null */
   result: QuizResultVm | null
 }

@@ -135,6 +135,7 @@ export function quizVm(quiz: QuizSession | null): QuizSessionVm | null {
       canSubmit: null,
       lockTag: '速查表已解锁 · 复盘与全表随时可查',
       suggestLabel,
+      startedAtMs: null,
       result: quizResultVm(quiz),
     }
   }
@@ -154,6 +155,7 @@ export function quizVm(quiz: QuizSession | null): QuizSessionVm | null {
     canSubmit: remaining === 0,
     lockTag: '速查表已锁定 · 交卷后解锁',
     suggestLabel,
+    startedAtMs: quiz.startedAt,
     result: null,
   }
 }

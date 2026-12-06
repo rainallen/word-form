@@ -301,6 +301,7 @@ describe('交卷（submitQuiz）：门禁 + 统一判分 + 出分', () => {
     const start = engine.startQuiz()
     expect(start.quiz!.lockTag).toContain('锁定')
     expect(start.quiz!.suggestLabel).toContain('建议用时')
+    expect(start.quiz!.startedAtMs).toBe(T0) // 走秒显示的引擎权威起点（壳只按它刷数字）
     engine.setQuizAnswer(0, 'more carefully')
     engine.setQuizAnswer(1, 'more carefully')
     const done = engine.submitQuiz()
@@ -310,6 +311,7 @@ describe('交卷（submitQuiz）：门禁 + 统一判分 + 出分', () => {
     expect(done.quiz!.answeredLabel).toBeNull()
     expect(done.quiz!.submitNote).toBeNull()
     expect(done.quiz!.canSubmit).toBeNull()
+    expect(done.quiz!.startedAtMs).toBeNull() // 交卷后走秒停：显示切到冻结的 durationLabel
     expect(done.quiz!.lockTag).toContain('解锁')
     expect(done.quiz!.suggestLabel).toContain('建议用时') // 结果页仍带建议用时对照
     const write = engine.setQuizAnswer(0, 'x')

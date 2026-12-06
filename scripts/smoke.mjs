@@ -55,6 +55,10 @@ page.on('console', (m) => {
 
 let passed = 0
 const failures = []
+const toSec = (t) => {
+  const [m, s] = String(t).split(':').map(Number)
+  return m * 60 + s
+}
 async function check(label, cond) {
   if (cond) {
     passed++
@@ -201,12 +205,12 @@ try {
   await check('答完全部后交卷解锁', !(await page.locator('#q-submit').isDisabled()))
   await check('答完说明切换', await page.isVisible('#q-submit-note:has-text("可以交卷")'))
 
-  // 离开测验视图计时停（回首页停留期间不计数）
+  // 计时按引擎起点连续累计：离开视图期间不暂停、回视图后不回退（考试语义）
   await page.click('[data-view="view-home"]')
-  const beforeLeave = await page.textContent('#q-timer')
+  const beforeLeave = toSec(await page.textContent('#q-timer'))
   await page.waitForTimeout(1300)
   await page.click('[data-view="view-quiz"]')
-  await check('离开测验视图期间计时不走', (await page.textContent('#q-timer')) === beforeLeave)
+  await check('离开视图期间计时照算（不暂停不回退）', toSec(await page.textContent('#q-timer')) >= beforeLeave + 1)
 
   await page.click('#q-submit')
   await check('交卷出分（分数 + 对/题数 + 用时）', await page.isVisible('#q-body .hero-side:has-text("答对")'))

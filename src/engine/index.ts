@@ -70,6 +70,7 @@ export type {
 } from './practice'
 export type { Settings, SettingsPatch } from './settings'
 export type { QuizQuestionVm, QuizResultVm, QuizReviewRowVm, QuizSessionVm, QuizSheetCellVm } from './types'
+export { formatDuration } from './quiz'
 export {
   PRACTICE_COUNT_OPTIONS,
   PRACTICE_COUNT_DEFAULT,
