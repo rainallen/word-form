@@ -139,6 +139,8 @@ export interface PracticeQuestionVm {
 
 /** 组末小结页视图 */
 export interface PracticeSummaryVm {
+  /** 小结标题（临时范围组点名「临时范围练习完成」） */
+  title: string
   total: number
   /** 一次过关题数 */
   clean: number
@@ -146,6 +148,8 @@ export interface PracticeSummaryVm {
   flawed: number
   /** 小结一行文案（计数成文出自引擎，壳不拼装） */
   line: string
+  /** 小结附注（错题去向；临时范围组附「长期范围不变」） */
+  note: string
 }
 
 /** 练习会话视图：question 与 summary 互斥（组进行中 / 组末小结） */
@@ -154,6 +158,41 @@ export interface PracticeSessionVm {
   summary: PracticeSummaryVm | null
   /** 进度行文案（如「第 1 / 8 题」）；组末小结时为 null */
   progressLabel: string | null
+  /** 临时范围横幅（仅临时会话非 null；题面与组末小结全程携带） */
+  tempScope: { point: string; banner: string } | null
+  /** 进度行说明文案（范围模式 + 本组题数；引擎成文） */
+  sessionNote: string
+}
+
+/** 范围树叶子的勾选视图 */
+export interface ScopeLeafVm {
+  name: string
+  on: boolean
+}
+
+/** 范围树组头视图：组态（全选/半选/全不选）与计数文案由引擎成文 */
+export interface ScopeGroupVm {
+  g: string
+  /** on=全选 / part=半选 / off=全不选 */
+  state: 'on' | 'part' | 'off'
+  /** 组内计数（如「3 / 4 个考点」） */
+  count: string
+  leaves: ScopeLeafVm[]
+}
+
+/** 设置页视图模型（07 票）：两层树 + 档位现值；文案全部出自引擎 */
+export interface SettingsVm {
+  groups: ScopeGroupVm[]
+  /** 范围摘要行（如「当前范围：13 / 27 个考点 —— …」） */
+  scopeSummary: string
+  /** 空范围守卫提示；非空范围为 null */
+  emptyWarning: string | null
+  /** 当前练习题数档位值 */
+  pcount: number
+  /** 当前测验题数档位值 */
+  qcount: number
+  /** 近期练习次数（1~5） */
+  recent: number
 }
 
 /** 档案命令的返回视图模型：UI 壳所需的一切（导航意图与提示文案也在其中，壳不做派生计算） */
@@ -170,6 +209,8 @@ export interface AppVm {
   suggestedAv: number
   /** 练习会话视图（无进行中的练习、或档案切换后为 null） */
   practice: PracticeSessionVm | null
+  /** 设置页视图（未进入档案时为 null——设置按档案存） */
+  settings: SettingsVm | null
   /** 命令后的导航意图：'pick' 回选择页、'home' 进首页、'practice' 进练习页；null = 原地不动 */
   nav: 'pick' | 'home' | 'practice' | null
   /** 一次性提示（欢迎语 / 操作结果 / 拒绝原因）；null = 无 */
@@ -191,9 +232,20 @@ export interface Engine {
   renameProfile(profileId: string, input: ProfileInput): AppVm
   /** 删除档案：清掉其命名空间全部键；最后一个档案不可删 */
   deleteProfile(profileId: string): AppVm
-  /* ---- 练习（04 票：三步作答状态机；抽题本票为全范围简单随机，一轮制在 07） ---- */
-  /** 开一组练习（全范围随机抽题、组内不重复）；导航去练习页 */
-  startPractice(): AppVm
+  /* ---- 设置（07 票：范围树 + 题数档位 + 近期练习次数，按档案持久化） ---- */
+  /** 改题数档位 / 近期练习次数；档位外的值整单拒绝、状态不变 */
+  updateSettings(patch: { pcount?: number; qcount?: number; recent?: number }): AppVm
+  /** 勾/勾掉一个叶子考点（未知叶子拒绝） */
+  setScopeLeaf(leaf: string, on: boolean): AppVm
+  /** 组头反转：组内全选 → 全不选，否则 → 全选（未知组拒绝） */
+  setScopeGroup(group: string): AppVm
+  /** 恢复默认全部 */
+  selectAllScope(): AppVm
+  /** 清空范围（允许，但出题入口会给守卫提示） */
+  clearScope(): AppVm
+  /* ---- 练习（04 票状态机；07 票起抽题走范围 + 一轮制，tempPoint 为临时范围） ---- */
+  /** 开一组练习：范围内一轮制抽题；传 tempPoint 则以临时范围开组（不改长期范围） */
+  startPractice(tempPoint?: string): AppVm
   /** 第 1 步选词性：错选记拦截（文字版判定依据），对则进第 2 步 */
   pickPos(pos: Pos): AppVm
   /** 第 2 步选考点：错选出文字线索，对则进第 3 步 */

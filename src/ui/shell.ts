@@ -4,7 +4,16 @@
  */
 import type { AppVm, Engine, PracticeQuestionVm, ProfileCardVm, StepVm } from '../engine'
 import type { Pos } from '../data'
-import { AVATAR_COLORS, NAME_MAX } from '../engine'
+import {
+  AVATAR_COLORS,
+  NAME_MAX,
+  PRACTICE_COUNT_DEFAULT,
+  PRACTICE_COUNT_OPTIONS,
+  QUIZ_COUNT_DEFAULT,
+  QUIZ_COUNT_OPTIONS,
+  RECENT_MAX,
+  RECENT_MIN,
+} from '../engine'
 
 /** 视图 id 沿用原型约定（view-pick/home/practice/…），档案选择屏为整屏独立态 */
 const VIEW_PICK = 'view-pick'
@@ -82,6 +91,71 @@ function renderProfileRows(vm: AppVm): void {
         <button class="btn mini danger pm-del" data-id="${p.id}">删除</button></div>`
     })
     .join('')
+}
+
+/* ---- 设置页（07 票）：范围树 + 题数档位 + 近期练习，全部从 vm.settings 渲染 ---- */
+
+/** 组展开态是纯视图机械态（不属业务规则），留在壳里跨重渲染保持 */
+const openGroups = new Set<number>([0])
+
+function segHtml(options: readonly number[], current: number): string {
+  return options
+    .map((v) => `<button type="button" class="seg-btn${v === current ? ' on' : ''}" data-v="${v}">${v}</button>`)
+    .join('')
+}
+
+function renderSettings(vm: AppVm): void {
+  const s = vm.settings
+  const recent = $('set-recent') as HTMLInputElement
+  recent.min = String(RECENT_MIN) // 档位边界单源于引擎
+  recent.max = String(RECENT_MAX)
+  recent.step = '1'
+  if (!s) {
+    // 未进入档案：范围与题数无从谈起（档案管理卡仍可用）
+    $('set-pcount').innerHTML = ''
+    $('set-qcount').innerHTML = ''
+    $('set-pcount-note').textContent = ''
+    $('set-qcount-note').textContent = ''
+    recent.value = ''
+    recent.disabled = true
+    $('set-recent-v').textContent = ''
+    $('scope-summary').textContent = ''
+    $('scope-empty').hidden = true
+    $('scope-tree').innerHTML = '<p class="sub">先从选择页进入档案，再设置范围与题数。</p>'
+    return
+  }
+  recent.disabled = false
+  $('set-pcount').innerHTML = segHtml(PRACTICE_COUNT_OPTIONS, s.pcount)
+  $('set-qcount').innerHTML = segHtml(QUIZ_COUNT_OPTIONS, s.qcount)
+  $('set-pcount-note').textContent = `默认 ${PRACTICE_COUNT_DEFAULT} 题 · 一组十分钟内收尾`
+  $('set-qcount-note').textContent = `默认 ${QUIZ_COUNT_DEFAULT} 题 · 测验成绩可对照中考量感`
+  recent.value = String(s.recent)
+  $('set-recent-v').textContent = `${s.recent} 次`
+  $('scope-summary').innerHTML = esc(s.scopeSummary)
+  const empty = $('scope-empty')
+  empty.textContent = s.emptyWarning ?? ''
+  empty.hidden = s.emptyWarning === null
+  $('scope-tree').innerHTML = s.groups
+    .map(
+      (g, gi) => `<div class="tree-group">
+      <div class="tree-head">
+        <button type="button" class="chev" data-gi="${gi}" aria-label="展开或收起">${openGroups.has(gi) ? '▾' : '▸'}</button>
+        <label class="glabel"><input type="checkbox" class="gchk" data-gi="${gi}"> <b>${esc(g.g)}</b></label>
+        <span class="cnt">${esc(g.count)}</span>
+      </div>
+      <div class="tree-leaves" ${openGroups.has(gi) ? '' : 'hidden'}>${g.leaves
+        .map((l) => `<label class="leaf"><input type="checkbox" data-leaf="${esc(l.name)}" ${l.on ? 'checked' : ''}>${esc(l.name)}</label>`)
+        .join('')}</div>
+    </div>`,
+    )
+    .join('')
+  // checked 只能表达「全选」；半选要经 indeterminate 属性（渲染后统一补上）
+  s.groups.forEach((g, gi) => {
+    const box = document.querySelector<HTMLInputElement>(`.gchk[data-gi="${gi}"]`)
+    if (!box) return
+    box.checked = g.state === 'on'
+    box.indeterminate = g.state === 'part'
+  })
 }
 
 /* ---- 练习视图（04 票）：全部从 vm.practice 渲染，壳不做派生计算 ---- */
@@ -199,12 +273,21 @@ function questionHtml(q: PracticeQuestionVm): string {
 function renderPractice(vm: AppVm): void {
   const body = $('p-body')
   const progress = $('p-progress')
+  const banner = $('p-temp-banner')
   const p = vm.practice
+  // 临时范围横幅全程随会话（题面与组末小结都显示）；文案出自引擎
+  if (p?.tempScope) {
+    banner.textContent = p.tempScope.banner
+    banner.hidden = false
+  } else {
+    banner.hidden = true
+  }
   if (!p) {
     progress.innerHTML = ''
+    banner.hidden = true
     body.innerHTML = `<div class="card empty">
       <h3>开始一组练习</h3>
-      <p class="sub">三步作答：判词性 → 选考点 → 填形式。从全部考点随机抽题、组内不重复；错题自动进错题本与待重做队列。</p>
+      <p class="sub">三步作答：判词性 → 选考点 → 填形式。范围内随机抽题、本轮内不重复；错题自动进错题本与待重做队列。</p>
       <div class="next-row"><button type="button" class="btn primary" id="p-start">开始练习</button></div>
     </div>`
     return
@@ -212,14 +295,14 @@ function renderPractice(vm: AppVm): void {
   if (p.summary) {
     progress.innerHTML = ''
     body.innerHTML = `<div class="card done-card">
-      <h3>这一组练完了</h3>
-      <p class="sub">${esc(p.summary.line)}。记错的题已进错题本与待重做队列（隔天可重做）。</p>
+      <h3>${esc(p.summary.title)}</h3>
+      <p class="sub">${esc(p.summary.line)}。${esc(p.summary.note)}</p>
       <div class="next-row"><button type="button" class="btn primary" id="p-again">再来一组</button></div>
     </div>`
     return
   }
   const q = p.question!
-  progress.innerHTML = `${esc(p.progressLabel ?? '')}<span class="note">全范围随机 · 题卡不显示考点 / 难度</span>`
+  progress.innerHTML = `${esc(p.progressLabel ?? '')}<span class="note">${esc(p.sessionNote)}</span>`
   body.innerHTML = questionHtml(q)
   // 第 3 步作答中：焦点落在填空输入；解析出现：滚动到结果区
   if (!q.resolved && q.stage === 3) {
@@ -235,6 +318,7 @@ function applyVm(vm: AppVm): void {
   renderPick(vm)
   renderChip(vm)
   renderProfileRows(vm)
+  renderSettings(vm)
   renderPractice(vm)
   if (vm.nav === 'pick') showView(VIEW_PICK)
   else if (vm.nav === 'home') showView(VIEW_HOME)
@@ -354,6 +438,41 @@ export function initShell(engine: Engine): void {
           },
         }),
     })
+  })
+
+  // 设置页：范围树 / 题数档位 / 近期练习（壳只转发；组态、计数、校验都在引擎）
+  const tree = $('scope-tree')
+  tree.addEventListener('change', (e) => {
+    const t = e.target as HTMLInputElement
+    if (!vm.settings) return
+    if (t.classList.contains('gchk')) {
+      applyVm(engine.setScopeGroup(vm.settings.groups[Number(t.dataset.gi)]!.g))
+      return
+    }
+    if (t.dataset.leaf !== undefined) {
+      applyVm(engine.setScopeLeaf(t.dataset.leaf, t.checked))
+    }
+  })
+  tree.addEventListener('click', (e) => {
+    const chev = (e.target as Element).closest<HTMLElement>('.chev')
+    if (!chev) return
+    const gi = Number(chev.dataset.gi)
+    if (openGroups.has(gi)) openGroups.delete(gi)
+    else openGroups.add(gi)
+    renderSettings(vm) // 纯视图态切换：只重画树，不发命令
+  })
+  $('scope-all').addEventListener('click', () => applyVm(engine.selectAllScope()))
+  $('scope-none').addEventListener('click', () => applyVm(engine.clearScope()))
+  for (const id of ['set-pcount', 'set-qcount'] as const) {
+    $(id).addEventListener('click', (e) => {
+      const btn = (e.target as Element).closest<HTMLElement>('.seg-btn')
+      if (!btn) return
+      const patch = id === 'set-pcount' ? { pcount: Number(btn.dataset.v) } : { qcount: Number(btn.dataset.v) }
+      applyVm(engine.updateSettings(patch))
+    })
+  }
+  $('set-recent').addEventListener('input', (e) => {
+    applyVm(engine.updateSettings({ recent: Number((e.target as HTMLInputElement).value) }))
   })
 
   // 练习视图：界面事件 → 引擎命令（壳只转发；按钮可用性由 vm 状态驱动）

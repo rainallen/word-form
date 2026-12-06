@@ -14,9 +14,17 @@ import {
 } from './profiles'
 import { PROFILES_KEY, legacyKeys } from './persistence'
 import {
-  PRACTICE_GROUP_DEFAULT,
+  applyPatch,
+  allLeaves,
+  defaultSettings,
+  emptyScopeNotice,
+  loadSettings,
+  saveSettings,
+  settingsVm,
+  type Settings,
+} from './settings'
+import {
   commitResolution,
-  drawGroup,
   freshProgress,
   gradeFill,
   isCleanPass,
@@ -26,6 +34,7 @@ import {
   type PracticeSession,
   type QuestionProgress,
 } from './practice'
+import { drawRound, loadRound, markDone, saveRound } from './round'
 
 export type {
   Engine,
@@ -43,6 +52,9 @@ export type {
   PracticeQuestionVm,
   PracticeSessionVm,
   PracticeSummaryVm,
+  ScopeGroupVm,
+  ScopeLeafVm,
+  SettingsVm,
   StepVm,
   WrongCause,
 } from './types'
@@ -55,7 +67,17 @@ export type {
   RedoItem,
   WrongRecord,
 } from './practice'
-export { PRACTICE_GROUP_DEFAULT } from './practice'
+export type { Settings, SettingsPatch } from './settings'
+export {
+  PRACTICE_COUNT_OPTIONS,
+  PRACTICE_COUNT_DEFAULT,
+  QUIZ_COUNT_OPTIONS,
+  QUIZ_COUNT_DEFAULT,
+  RECENT_MIN,
+  RECENT_MAX,
+  RECENT_DEFAULT,
+  emptyScopeNotice,
+} from './settings'
 
 /** 头像色档位数（spec：档案字段——头像色 5 色）；壳渲染选色器同用此值 */
 export const AVATAR_COLORS = 5
@@ -134,6 +156,7 @@ export function createEngine(deps: EngineDeps): Engine {
       current: currentRecord ? cardOf(currentRecord) : null,
       suggestedAv: state.profiles.length % AVATAR_COLORS,
       practice: sessionVm(session),
+      settings: currentRecord ? settingsVm(loadSettings(storage, currentRecord.id, bank.scope), bank.scope) : null,
       nav: opts.nav ?? null,
       notice: opts.notice ?? null,
     }
@@ -159,14 +182,15 @@ export function createEngine(deps: EngineDeps): Engine {
   }
 
   /**
-   * 当前题 resolved：结算一次过关 / 记错，并把该题错因与错题记录
-   * 原子落档到当前档案命名空间（wt.<id>.records，唯一写点）。
+   * 当前题 resolved：先记「本轮已做」（不看对错），再结算一次过关 / 记错，
+   * 错题记录原子落档到当前档案命名空间（wt.<id>.records，唯一写点）。
    */
   function resolveCurrent(revealed: boolean): void {
     const prog = session!.prog!
     prog.resolved = true
     prog.revealed = revealed
     const q = session!.queue[session!.idx]!
+    saveRound(storage, state.currentProfileId!, markDone(loadRound(storage, state.currentProfileId!), q.id))
     if (isCleanPass(prog)) {
       session!.clean += 1 // 一次过关：不产生任何记录
       return
@@ -190,6 +214,15 @@ export function createEngine(deps: EngineDeps): Engine {
       return '请选择头像色'
     }
     return { name, av: input.av }
+  }
+
+  /** 设置命令共用骨架：进入档案 → 读 → 改（非法给文案则拒绝）→ 落盘 → 成 vm */
+  function withSettings(mutate: (s: Settings) => Settings | string, notice?: string): AppVm {
+    if (!state.currentProfileId) return reject('先在选择页进入你的档案，再改设置')
+    const next = mutate(loadSettings(storage, state.currentProfileId, bank.scope))
+    if (typeof next === 'string') return reject(next)
+    saveSettings(storage, state.currentProfileId, next)
+    return buildVm({ ok: true, notice })
   }
 
   return {
@@ -262,19 +295,68 @@ export function createEngine(deps: EngineDeps): Engine {
       )
     },
 
-    startPractice() {
+    updateSettings(patch) {
+      return withSettings((s) => applyPatch(s, patch), '已保存')
+    },
+    setScopeLeaf(leaf, on) {
+      return withSettings((s) => {
+        if (!allLeaves(bank.scope).includes(leaf)) return '没有这个考点'
+        return { ...s, scope: on ? [...new Set([...s.scope, leaf])] : s.scope.filter((l) => l !== leaf) }
+      })
+    },
+    setScopeGroup(group) {
+      return withSettings((s) => {
+        const g = bank.scope.find((x) => x.g === group)
+        if (!g) return '没有这个考点组'
+        const allOn = g.leaves.every((l) => s.scope.includes(l))
+        const rest = s.scope.filter((l) => !g.leaves.includes(l))
+        return { ...s, scope: allOn ? rest : [...rest, ...g.leaves] }
+      })
+    },
+    selectAllScope() {
+      return withSettings((s) => ({ ...s, scope: defaultSettings(bank.scope).scope }), '已全选范围')
+    },
+    clearScope() {
+      return withSettings((s) => ({ ...s, scope: [] }), '范围已清空：练习 / 测验会先提示去勾选考点')
+    },
+
+    startPractice(tempPoint) {
       ensureBoot()
       if (!state.currentProfileId) return reject('先在选择页进入你的档案，再开始练习')
       if (bank.questions.length === 0) return reject('题库里还没有题，无法开始练习')
+      const settings = loadSettings(storage, state.currentProfileId, bank.scope)
+      if (tempPoint === undefined && settings.scope.length === 0) {
+        return reject(emptyScopeNotice('练习')) // 空范围守卫：不静默空转
+      }
+      if (tempPoint !== undefined && !allLeaves(bank.scope).includes(tempPoint)) {
+        return reject('没有这个考点，无法开临时范围练习')
+      }
+      // 临时范围 = 会话级覆盖：只出该考点的题，同样走一轮制、同样记「本轮已做」
+      const pool =
+        tempPoint !== undefined
+          ? bank.questions.filter((q) => q.point === tempPoint)
+          : bank.questions.filter((q) => settings.scope.includes(q.point))
+      if (pool.length === 0) {
+        return reject(
+          tempPoint !== undefined ? '这个考点暂时还没有题目' : '当前范围里还没有题目——先在设置页扩大范围',
+        )
+      }
+      const draw = drawRound(pool, loadRound(storage, state.currentProfileId), deps.rng, settings.pcount)
+      if (draw.reset) saveRound(storage, state.currentProfileId, draw.round) // 重置即落盘
       session = {
-        queue: drawGroup(bank.questions, deps.rng, PRACTICE_GROUP_DEFAULT),
+        queue: draw.queue,
         idx: 0,
         prog: null,
         clean: 0,
         flawed: 0,
+        tempPoint: tempPoint ?? null,
       }
       openCurrentQuestion()
-      return buildVm({ ok: true, nav: 'practice' })
+      return buildVm({
+        ok: true,
+        nav: 'practice',
+        notice: draw.reset ? '本轮的题都做完了——已重新洗牌、开启新一轮' : undefined,
+      })
     },
 
     pickPos(pos) {

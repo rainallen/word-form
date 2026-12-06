@@ -126,6 +126,45 @@ body.picking .topbar, body.picking main, body.picking footer { display: none; }
 }
 #profile-rows:empty + .setting-row { margin-top: 0; }
 
+/* ---- 设置页：题数档位 / 近期练习 / 范围树（07 票） ---- */
+.set-k { min-width: 88px; font-size: 13.5px; color: var(--ink2); }
+.seg { display: inline-flex; gap: 4px; }
+.seg-btn {
+  border: 1px solid var(--line); background: var(--card); border-radius: 8px;
+  padding: 4px 12px; font-size: 13.5px; font-variant-numeric: tabular-nums;
+}
+.seg-btn:hover { border-color: var(--brand); }
+.seg-btn.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+#set-recent { width: 150px; accent-color: var(--brand); }
+#set-recent-v { font-variant-numeric: tabular-nums; min-width: 38px; }
+.scope-summary { font-size: 13.5px; color: var(--ink2); margin-bottom: 8px; }
+.scope-empty {
+  font-size: 13px; color: var(--warn-ink); background: var(--warn-bg);
+  border: 1px solid var(--warn-line); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px;
+}
+.tree-group { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; background: var(--card); }
+.tree-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.chev {
+  border: none; background: none; color: var(--sub); width: 22px; height: 22px;
+  border-radius: 6px; padding: 0; line-height: 1;
+}
+.chev:hover { background: var(--brand-soft); color: var(--brand); }
+.glabel { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+.cnt { margin-left: auto; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* 作者 display:flex 会压过 UA 的 [hidden]（CODING_STANDARDS 壳机制兜底） */
+.tree-leaves[hidden] { display: none; }
+.tree-leaves { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 4px 10px 10px 32px; }
+.leaf { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; color: var(--ink2); cursor: pointer; }
+.leaf input, .gchk { accent-color: var(--brand); }
+
+/* ---- 练习页：临时范围横幅（07 票；全程随会话显示） ---- */
+.temp-banner {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-ink);
+  border-radius: 10px; padding: 8px 12px; font-size: 13.5px; margin-bottom: 8px;
+}
+.temp-banner[hidden] { display: none; }
+
 /* ---- 弹层（通用确认框 / 档案编辑器） ---- */
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(11, 11, 11, 0.35); z-index: 50;

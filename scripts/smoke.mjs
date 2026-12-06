@@ -1,5 +1,5 @@
 /**
- * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；15 票在此之上加测验与断网终验）。
+ * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；07 票加设置页范围树与档位；15 票加测验与断网终验）。
  *
  * 用法：npm run build && npm run test:smoke
  * 前置：本机装有 Edge 或 Chrome（playwright-core 经 channel 驱动系统浏览器，不下载浏览器）。
@@ -7,7 +7,8 @@
  * 断言的是壳层机制，不承接业务断言（那是引擎测试的职责）：
  * 加载即选择页、全部弹层加载时不可见（display 压过 [hidden] 的 bug 类）、
  * 建档后编辑器关闭、取消/Esc 关闭、进入档案显示欢迎语、chip 回选择页、重载仍从选择页开始；
- * 练习闭环靠「点到对为止」驱动（不预知题目——正确项的判定在引擎，壳不泄底）。
+ * 练习闭环靠「点到对为止」驱动（不预知题目——正确项的判定在引擎，壳不泄底）；
+ * 设置页断言范围树组态（半选/全选/清空守卫）与档位按钮机制。
  */
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -139,7 +140,26 @@ try {
   await page.click('#p-next')
   await check('推进到下一题', await page.isVisible('#p-body .q-meta:has-text("第 2 题")'))
 
-  // 7. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
+  // 7. 设置页机制（07 票）：范围树默认全部、组头半选、清空守卫提示、档位按钮
+  await page.click('[data-view="view-settings"]')
+  await check('设置页范围摘要默认全部', await page.isVisible('#scope-summary:has-text("27 / 27 个考点")'))
+  const firstLeaf = page.locator('#scope-tree .leaf input').first()
+  await firstLeaf.uncheck()
+  await check('取消一个叶子后摘要递减', await page.isVisible('#scope-summary:has-text("26 / 27 个考点")'))
+  const firstGroupChk = page.locator('#scope-tree .gchk').first()
+  await check('组头转半选（indeterminate）', await firstGroupChk.evaluate((el) => el.indeterminate))
+  await firstGroupChk.click() // 半选 → 全选（反转规则在引擎）
+  await check('组头点回全选', await firstGroupChk.evaluate((el) => el.checked && !el.indeterminate))
+  await page.click('#scope-none')
+  await check('全不选出现空范围守卫提示', await page.isVisible('#scope-empty'))
+  await check('空范围摘要为 0', await page.isVisible('#scope-summary:has-text("0 / 27 个考点")'))
+  await page.click('#scope-all')
+  await check('全选恢复 27 / 27', await page.isVisible('#scope-summary:has-text("27 / 27 个考点")'))
+  await page.click('#set-pcount .seg-btn[data-v="5"]')
+  await check('练习题数档位选中 5', await page.isVisible('#set-pcount .seg-btn.on[data-v="5"]'))
+  await check('档位保存提示出现', await page.isVisible('#toast:has-text("已保存")'))
+
+  // 8. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })
   await check('重载仍从选择页开始', await page.isVisible('#view-pick'))
   await check('重载后档案仍在', await page.isVisible('.profile-card:has-text("小林")'))

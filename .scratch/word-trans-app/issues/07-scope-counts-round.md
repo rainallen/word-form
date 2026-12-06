@@ -6,8 +6,12 @@
 
 **Status:** ready-for-agent
 
-- [ ] 一轮内同题不重复（多种子不变量测试）；范围内做完自动重开新轮
-- [ ] 新轮前半段不含上一轮末尾做过的题（多种子不变量测试）
-- [ ] 抽题只出勾选叶子的题；范围清空时练习/测验给提示、不静默空转
-- [ ] 临时范围练习全程显示横幅，设置页长期范围不变；临时题也记"本轮已做"
-- [ ] 组头全选/半选/计数状态正确；题数档位修改立即生效
+- [x] 一轮内同题不重复（多种子不变量测试）；范围内做完自动重开新轮
+- [x] 新轮前半段不含上一轮末尾做过的题（多种子不变量测试）
+- [x] 抽题只出勾选叶子的题；范围清空时练习/测验给提示、不静默空转（练习侧已落地；测验入口在 08 票接 `emptyScopeNotice`）
+- [x] 临时范围练习全程显示横幅，设置页长期范围不变；临时题也记"本轮已做"
+- [x] 组头全选/半选/计数状态正确；题数档位修改立即生效
+
+## Comments
+
+- 2026-12-06（agent）：已实现。**引擎**：新增 `engine/settings.ts`（`wt.<id>.settings`：scope 叶子集 + pcount/qcount/recent；档位常量 `PRACTICE_COUNT_OPTIONS` 等单源导出，读入对未知叶子/档位外值逐字段回落默认）与 `engine/round.ts`（`wt.<id>.round`：`done` 按完成顺序追加 + `bias`）。命令面长出 `updateSettings / setScopeLeaf / setScopeGroup（组头反转：全选→全不选，否则→全选）/ selectAllScope / clearScope`，`startPractice(tempPoint?)` 重写为：范围（或临时考点）过滤 → 排除本轮已做 → 洗牌抽至 pcount；本池耗尽自动重置开新轮（notice 点名「新一轮」，重置即落盘），上轮末尾 ⌈池/2⌉ 题记为 bias、稳定排到非 bias 之后（多种子验证新轮前半段 ⌊池/2⌋ 完全避开上轮末尾）。**重置是「只清本池」**：临时考点耗尽只清该考点的已做标记，不连带重置主轮（专测覆盖）。resolve 现在先记「本轮已做」（一次过关也记、不看对错）再落错题档。`AppVm.settings`（组态 on/part/off + 计数 + 摘要行 + 空范围守卫文案）与 `PracticeSessionVm.sessionNote / tempScope`（横幅全程随会话、组末小结标题/附注入 vm）成文出自引擎。**壳**：设置页三张卡（题数档位 seg / 近期练习滑杆 / 范围树：组头 indeterminate 半选、chev 折叠为纯视图态）、练习页临时范围横幅（`[hidden]` 兜底按 CODING_STANDARDS）。**测试**：`tests/settings.test.ts`（11）+ `tests/round.test.ts`（11，含刷新模拟与多种子不变量）；旧 practice 题库补范围树后，新守卫暴露出一处潜伏的库不匹配（`newEngine(storage)` 默认库与 SOLO_BANK 对题靠旧种子掩盖，已改同库）。过程说明：设置与一轮制切片先红后绿；临时范围用例是 Green ② 落地后补写的确认（非先红）。全套 106 绿、tsc 无错、构建通过、冒烟 35 项（加设置页机制段）。
