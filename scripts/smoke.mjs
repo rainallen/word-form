@@ -179,7 +179,12 @@ try {
   const blankText = (await page.textContent('#p-body .blank')) ?? ''
   await check('解析后空格展示正确形式', blankText.trim().length > 0)
   // 解析组装（06 票）：档位标签 + 相关速查 mini（hl 行，答完即解锁）+ 打开速查表入口
-  await check('解析带档位标签（图解/线索档）', await page.isVisible('#p-body .explain .tag.neutral'))
+  // 档位标签两态：图解档渲染 .tag.hard、线索档渲染 .tag.neutral（抽到哪档由浏览器 rng 定，两态都合法）
+  await check(
+    '解析带档位标签（图解/线索档）',
+    (await page.isVisible('#p-body .explain .tag.hard:has-text("图解档")')) ||
+      (await page.isVisible('#p-body .explain .tag.neutral:has-text("线索档")')),
+  )
   await check('解析内嵌相关速查 mini 且引用行高亮', (await page.locator('#p-body .cheat-mini tr.hl').count()) > 0)
   await page.click('#p-body .explain [data-cheat]')
   await check('解析里的打开速查表按钮开全表浮层', await page.isVisible('#cheat-modal'))
