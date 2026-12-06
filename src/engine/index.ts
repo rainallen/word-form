@@ -1,5 +1,6 @@
 import type { AppVm, Engine, EngineDeps, EngineState, ProfileInput, ProfileRecord } from './types'
 import { SEED_BANK } from '../data'
+import type { QuestionRecord } from '../data/types'
 import { validateBank } from './validate'
 import {
   allocateProfileId,
@@ -29,13 +30,15 @@ import {
   gradeFill,
   isCleanPass,
   loadRecords,
+  redoEnqueue,
   saveRecords,
   sessionVm,
   type PracticeSession,
   type QuestionProgress,
 } from './practice'
 import { drawRound, loadRound, markDone, saveRound } from './round'
-import { assembleQuiz, commitQuizWrongs, gradeQuiz, isAnswered, quizVm, type QuizSession } from './quiz'
+import { assembleQuiz, commitQuizWrongs, gradeQuiz, isAnswered, quizVm, type QuizSession, type QuizWrong } from './quiz'
+import { isRedoEligible, pickRedoServing, wrongbookVm } from './wrongbook'
 
 export type {
   Engine,
@@ -77,6 +80,11 @@ export type {
   QuizReviewWrongVm,
   QuizSessionVm,
   QuizSheetCellVm,
+  RedoRowVm,
+  WordRowVm,
+  WrongRowVm,
+  WrongbookGroupVm,
+  WrongbookVm,
 } from './types'
 export { formatDuration } from './quiz'
 export {
@@ -172,6 +180,14 @@ export function createEngine(deps: EngineDeps): Engine {
       suggestedAv: state.profiles.length % AVATAR_COLORS,
       practice: sessionVm(session),
       quiz: quizVm(quiz),
+      wrongbook: currentRecord
+        ? wrongbookVm(
+            loadRecords(storage, currentRecord.id),
+            bank.questions,
+            loadRound(storage, currentRecord.id).done,
+            deps.clock.now(),
+          )
+        : null,
       // q6：答题期间速查表只有全表、绝无「本题相关」——浮层提示行说明这一点
       cheatNote: answering
         ? '答题期间打开的是全表，不做「本题相关」高亮——相关条目在做完该题后的解析里解锁'
@@ -206,6 +222,8 @@ export function createEngine(deps: EngineDeps): Engine {
   /**
    * 当前题 resolved：先记「本轮已做」（不看对错），再结算一次过关 / 记错，
    * 错题记录原子落档到当前档案命名空间（wt.<id>.records，唯一写点）。
+   * 重做会话另有队列结算：全链路对 → 移出待重做队列；任何一步再错 → 条目回队列最前
+   * （结算对象是队列条目原题——即使本组实出的是变式题；错题本条目两种情况都保留）。
    */
   function resolveCurrent(revealed: boolean): void {
     const prog = session!.prog!
@@ -213,8 +231,14 @@ export function createEngine(deps: EngineDeps): Engine {
     prog.revealed = revealed
     const q = session!.queue[session!.idx]!
     saveRound(storage, state.currentProfileId!, markDone(loadRound(storage, state.currentProfileId!), q.id))
+    const redoTarget = session!.redoTargets?.[session!.idx] ?? null
     if (isCleanPass(prog)) {
       session!.clean += 1 // 一次过关：不产生任何记录
+      if (redoTarget !== null) {
+        const records = loadRecords(storage, state.currentProfileId!)
+        records.redo = records.redo.filter((r) => r.qid !== redoTarget)
+        saveRecords(storage, state.currentProfileId!, records)
+      }
       return
     }
     session!.flawed += 1
@@ -224,6 +248,9 @@ export function createEngine(deps: EngineDeps): Engine {
       prog,
       deps.clock.now(),
     )
+    if (redoTarget !== null) {
+      records.redo = redoEnqueue(records.redo, redoTarget, deps.clock.now()) // 再错（或变式再错）→ 条目回最前
+    }
     saveRecords(storage, state.currentProfileId!, records)
   }
 
@@ -374,6 +401,7 @@ export function createEngine(deps: EngineDeps): Engine {
         clean: 0,
         flawed: 0,
         tempPoint: tempPoint ?? null,
+        redoTargets: null,
         // 本轮进度快照（抽题后口径：重置过则从 0 起）；临时范围组不显示进度，null
         roundPrior:
           tempPoint !== undefined ? null : pool.filter((q) => draw.round.done.includes(q.id)).length,
@@ -456,6 +484,52 @@ export function createEngine(deps: EngineDeps): Engine {
       return buildVm({ ok: true })
     },
 
+    startRedo() {
+      ensureBoot()
+      if (!state.currentProfileId) return reject('先在选择页进入你的档案，再开始重做')
+      const records = loadRecords(storage, state.currentProfileId)
+      const now = deps.clock.now()
+      const round = loadRound(storage, state.currentProfileId)
+      const roundDone = new Set(round.done)
+      const queued = new Set(records.redo.map((r) => r.qid))
+      const used = new Set<string>()
+      const queue: QuestionRecord[] = []
+      const redoTargets: string[] = []
+      for (const item of records.redo) {
+        if (!isRedoEligible(item, now)) continue // 隔天（自然日）门槛：当日错题不可重做
+        const original = bank.questions.find((q) => q.id === item.qid)
+        if (!original) continue // 队列里的题已不在题库：跳过（不入组、不结算）
+        const serving = pickRedoServing(bank.questions, original, { roundDone, used, queued })
+        used.add(serving.id)
+        queue.push(serving)
+        redoTargets.push(item.qid)
+      }
+      if (queue.length === 0) {
+        return reject(
+          records.redo.length === 0
+            ? '错题本还没有待重做的错题——练习和测验里记错的题会自动进队列'
+            : '今天的错题要过一晚才能重做——明天再来，隔天回忆才有效',
+        )
+      }
+      session = {
+        queue,
+        idx: 0,
+        prog: null,
+        clean: 0,
+        flawed: 0,
+        tempPoint: null,
+        redoTargets, // 重做会话：错题驱动，不受设置范围影响；题数 = 队列隔天条目数（不看题数档位）
+        roundPrior: null,
+        roundTotal: null,
+      }
+      openCurrentQuestion()
+      return buildVm({
+        ok: true,
+        nav: 'practice',
+        notice: '重做开始：优先出没做过的同考点变式题；全链路对才移出队列，再错回队列最前',
+      })
+    },
+
     startQuiz() {
       ensureBoot()
       if (!state.currentProfileId) return reject('先在选择页进入你的档案，再开始测验')
@@ -499,7 +573,9 @@ export function createEngine(deps: EngineDeps): Engine {
       const graded = gradeQuiz(paper) // 统一判分：与练习同口径（gradeFill 单源），只取对/错
       paper.graded = graded
       paper.reviewOpen = graded.map((ok) => !ok) // 复盘默认态：错题展开、对题收起
-      const wrongs = paper.queue.filter((_, i) => !graded[i])
+      const wrongs: QuizWrong[] = paper.queue.flatMap((q, i) =>
+        graded[i] ? [] : [{ q, raw: paper.answers[i] ?? '' }],
+      )
       const now = deps.clock.now()
       if (wrongs.length > 0) {
         // 只记对/错进错题本与待重做队列（不带步骤错因；一轮制的轮档不属测验）

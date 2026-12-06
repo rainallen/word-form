@@ -10,7 +10,11 @@ import type {
   QuizQuestionVm,
   QuizResultVm,
   QuizSessionVm,
+  RedoRowVm,
   StepVm,
+  WordRowVm,
+  WrongRowVm,
+  WrongbookGroupVm,
 } from '../engine'
 import type { Pos, SentencePart } from '../data'
 import { CHEAT } from '../data'
@@ -367,8 +371,13 @@ function renderPractice(vm: AppVm): void {
   }
 }
 
+/** 最近一次应用的视图模型（applyVm 单点维护）：纯视图态切换（范围树展开、错题本双维度档）
+ *  需要「按最新 vm 局部重画、不发命令」时读它——命令处理器不必各自记账 vm，杜绝读到陈旧状态 */
+let latestVm: AppVm | null = null
+
 /** 应用一份视图模型：重渲染 + 导航意图 + 一次性提示 */
 function applyVm(vm: AppVm): void {
+  latestVm = vm
   renderPick(vm)
   renderChip(vm)
   renderTopbar(vm)
@@ -376,6 +385,7 @@ function applyVm(vm: AppVm): void {
   renderSettings(vm)
   renderPractice(vm)
   renderQuiz(vm)
+  renderWrongbook(vm)
   if (vm.nav === 'pick') showView(VIEW_PICK)
   else if (vm.nav === 'home') showView(VIEW_HOME)
   else if (vm.nav === 'practice') showView(VIEW_PRACTICE)
@@ -517,6 +527,78 @@ function syncQuizTimer(): void {
   }
 }
 
+/* ---- 错题本视图（11 票）：全部从 vm.wrongbook 渲染；双维度切换是纯视图机械态（留在壳） ---- */
+
+/** 双维度视图的当前档（point = 按考点分组【默认】，word = 按单词列表）——纯视图态，跨重渲染保持 */
+let wbMode: 'point' | 'word' = 'point'
+
+/** 挖空句（错题本行展示形态：空格留洞 + 所给词括注） */
+function wbSentenceHtml(r: { pre: string; post: string; given: string }): string {
+  return `${esc(r.pre)}<span class="blank-hole" aria-hidden="true"></span>(${esc(r.given)}) ${esc(r.post)}`
+}
+
+function wbQueueRowHtml(r: RedoRowVm): string {
+  return `<div class="queue-row"><span class="${r.canRedo ? 'badge-v' : 'badge-o'}">${esc(r.badge)}</span>
+    <span class="kp tag">${esc(r.point)}</span>
+    <span class="qs">${wbSentenceHtml(r)}</span>
+    ${r.canRedo ? '<button type="button" class="btn mini wb-redo">重做</button>' : ''}</div>`
+}
+
+function wbWrongRowHtml(r: WrongRowVm): string {
+  const form = `<span class="wform">${
+    r.lastWrong ? `<span class="no">${esc(r.lastWrong)}</span> → ` : ''
+  }<span class="yes">${esc(r.answer)}</span></span>`
+  return `<div class="wb-row"><span class="ws">${wbSentenceHtml(r)}</span>${form}
+    <span class="et">${esc(r.causeLabel)}</span><span class="note">错 ${r.times} 次</span>
+    <span class="wb-date">${esc(r.dateLabel)}</span>
+    ${r.inQueue && r.canRedo ? '<button type="button" class="btn mini wb-redo">重做</button>' : ''}</div>`
+}
+
+function wbGroupHtml(g: WrongbookGroupVm): string {
+  return `<div class="group">
+    <div class="group-head"><b>${esc(g.point)}</b><span class="wb-cnt">${esc(g.countLabel)}</span>
+      ${g.weak ? '<span class="tag wtag">薄弱考点</span>' : ''}
+      <button type="button" class="btn mini only-this" data-point="${esc(g.point)}">只练这个考点</button></div>
+    ${g.rows.map(wbWrongRowHtml).join('')}
+  </div>`
+}
+
+function wbWordRowHtml(r: WordRowVm): string {
+  return `<tr><td><b>${esc(r.word)}</b></td><td class="num">${r.times}</td><td>${esc(r.point)}</td>
+    <td><span class="et">${esc(r.causeLabel)}</span></td><td class="num">${esc(r.dateLabel)}</td></tr>`
+}
+
+function renderWrongbook(vm: AppVm): void {
+  const badge = $('wb-badge')
+  const wb = vm.wrongbook
+  badge.textContent = wb ? String(wb.badge) : ''
+  badge.hidden = !wb || wb.badge === 0
+
+  const body = $('wb-body')
+  if (!wb) {
+    body.innerHTML = '<div class="card empty"><p class="sub">先从选择页进入档案，再看这个档案的错题本。</p></div>'
+    return
+  }
+  if (wb.emptyHint) {
+    body.innerHTML = `<div class="card empty"><h3>还没有错题</h3><p class="sub">${esc(wb.emptyHint)}</p></div>`
+    return
+  }
+  const queueCard = `<div class="card" id="wb-queue">
+    <h3>${esc(wb.queueTitle)}<span class="sub-tag">重做优先出没做过的同考点变式题；再错回队列最前</span></h3>
+    ${wb.redoGateNote ? `<p class="wb-gate">${esc(wb.redoGateNote)}</p>` : ''}
+    ${wb.queueEmptyNote ? `<p class="sub">${esc(wb.queueEmptyNote)}</p>` : ''}
+    ${wb.queue.map(wbQueueRowHtml).join('')}
+  </div>`
+  const pointView = `${wb.groups.map(wbGroupHtml).join('')}
+    <p class="note wb-foot">分组按错题数排序，最薄弱的考点排最上面；「只练这个考点」先确认再以临时范围进入练习——不改设置页的长期范围，重做也不受范围影响。</p>`
+  const wordView = `<div class="card"><table class="wb-table">
+    <thead><tr><th>单词</th><th>错过</th><th>考点</th><th>最近错因</th><th>最后错于</th></tr></thead>
+    <tbody>${wb.words.map(wbWordRowHtml).join('')}</tbody></table></div>`
+  body.innerHTML = `${queueCard}
+    <div id="wb-point"${wbMode === 'point' ? '' : ' hidden'}>${pointView}</div>
+    <div id="wb-word"${wbMode === 'word' ? '' : ' hidden'}>${wordView}</div>`
+}
+
 /* ---- 顶栏速查表按钮：锁定态（禁用 + 文案）完全由引擎 vm 驱动 ---- */
 
 function renderTopbar(vm: AppVm): void {
@@ -571,17 +653,14 @@ export function initShell(engine: Engine): void {
   // 顶栏档案 chip：随时回到选择页（纯导航；不改变会话内当前档案）
   $('chip').addEventListener('click', () => showView(VIEW_PICK))
 
-  let vm = engine.openApp()
-
   // 选择页：点卡片进入档案（唯一入口，经引擎命令）；新建按钮开编辑器
   $('pick-grid').addEventListener('click', (e) => {
     const card = (e.target as Element).closest<HTMLElement>('.profile-card')
     if (!card) return
-    vm = engine.selectProfile(card.dataset.id!)
-    applyVm(vm)
+    applyVm(engine.selectProfile(card.dataset.id!))
   })
-  $('pick-new').addEventListener('click', () => openProfileModal({ mode: 'create' }, vm))
-  $('set-new-profile').addEventListener('click', () => openProfileModal({ mode: 'create' }, vm))
+  $('pick-new').addEventListener('click', () => openProfileModal({ mode: 'create' }, latestVm!))
+  $('set-new-profile').addEventListener('click', () => openProfileModal({ mode: 'create' }, latestVm!))
 
   // 档案编辑器：选色 / 取消 / 提交（校验与拒绝原因来自引擎）
   $('pm-avs').addEventListener('click', (e) => {
@@ -604,22 +683,21 @@ export function initShell(engine: Engine): void {
       toast(result.notice ?? '操作未生效') // 拒绝：编辑器留着改
       return
     }
-    vm = result
     $('profile-modal').hidden = true
-    applyVm(vm)
+    applyVm(result)
   })
 
   // 设置页档案管理：改名 / 删除（删除两次确认在壳层串链，删不删由引擎裁定）
   $('profile-rows').addEventListener('click', (e) => {
     const renameBtn = (e.target as Element).closest<HTMLElement>('.pm-rename')
     if (renameBtn) {
-      openProfileModal({ mode: 'rename', id: renameBtn.dataset.id! }, vm)
+      openProfileModal({ mode: 'rename', id: renameBtn.dataset.id! }, latestVm!)
       return
     }
     const delBtn = (e.target as Element).closest<HTMLElement>('.pm-del')
     if (!delBtn) return
     const id = delBtn.dataset.id!
-    const target = vm.profiles.find((p) => p.id === id)
+    const target = latestVm!.profiles.find((p) => p.id === id)
     if (!target) return
     openConfirm({
       title: `删除档案【${target.name}】？`,
@@ -632,8 +710,7 @@ export function initShell(engine: Engine): void {
           ok: '确认删除',
           danger: true,
           onOk: () => {
-            vm = engine.deleteProfile(id)
-            applyVm(vm)
+            applyVm(engine.deleteProfile(id))
           },
         }),
     })
@@ -643,9 +720,9 @@ export function initShell(engine: Engine): void {
   const tree = $('scope-tree')
   tree.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement
-    if (!vm.settings) return
+    if (!latestVm!.settings) return
     if (t.classList.contains('gchk')) {
-      applyVm(engine.setScopeGroup(vm.settings.groups[Number(t.dataset.gi)]!.g))
+      applyVm(engine.setScopeGroup(latestVm!.settings.groups[Number(t.dataset.gi)]!.g))
       return
     }
     if (t.dataset.leaf !== undefined) {
@@ -658,7 +735,7 @@ export function initShell(engine: Engine): void {
     const gi = Number(chev.dataset.gi)
     if (openGroups.has(gi)) openGroups.delete(gi)
     else openGroups.add(gi)
-    renderSettings(vm) // 纯视图态切换：只重画树，不发命令
+    renderSettings(latestVm!) // 纯视图态切换：按最新 vm 只重画树，不发命令
   })
   $('scope-all').addEventListener('click', () => applyVm(engine.selectAllScope()))
   $('scope-none').addEventListener('click', () => applyVm(engine.clearScope()))
@@ -757,6 +834,36 @@ export function initShell(engine: Engine): void {
   // 交卷按钮在 #q-submitbar（题面外的常驻元素），单独接线
   $('q-submit').addEventListener('click', () => applyVm(engine.submitQuiz()))
 
+  // 错题本（11 票）：双维度切换是纯视图态（只重画本视图，不发命令）；
+  // 「只练这个考点」确认文案来自引擎 vm，确认后以临时范围开组（长期范围不动——07 票机制）
+  $('wb-toggle').addEventListener('click', (e) => {
+    const btn = (e.target as Element).closest<HTMLElement>('[data-wb]')
+    if (!btn) return
+    wbMode = btn.dataset.wb as 'point' | 'word'
+    for (const b of queryAll<HTMLElement>('#wb-toggle .seg-btn')) b.classList.toggle('on', b === btn)
+    renderWrongbook(latestVm!) // 纯视图态切换：按最新 vm 只重画本视图，不发命令
+  })
+  $('wb-body').addEventListener('click', (e) => {
+    const target = e.target as Element
+    const onlyThis = target.closest<HTMLElement>('.only-this')
+    if (onlyThis) {
+      const g = latestVm!.wrongbook?.groups.find((x) => x.point === onlyThis.dataset.point)
+      if (!g) return
+      openConfirm({
+        title: g.onlyThis.title,
+        body: g.onlyThis.body,
+        ok: g.onlyThis.ok,
+        onOk: () => {
+          applyVm(engine.startPractice(g.point))
+        },
+      })
+      return
+    }
+    if (target.closest('.wb-redo')) {
+      applyVm(engine.startRedo()) // 重做入口：队列隔天条目成组（不可重做时引擎拒绝并说明）
+    }
+  })
+
   // 弹层通用关闭机制：点遮罩 / Esc（新弹层注册进 MODAL_IDS 即得两路关闭；
   // 各弹层自己的 × / 取消 / 确定按钮在下方各自接）
   const MODAL_IDS = ['confirm-modal', 'profile-modal', 'cheat-modal']
@@ -785,7 +892,7 @@ export function initShell(engine: Engine): void {
   // 速查表全表浮层（05 票）：内容与数据模块同源、只吃 CHEAT——不接收题目上下文，
   // 「答题期间只有全表」由结构保证；提示行文案来自引擎 vm.cheatNote（作答态另有一句）
   const openCheat = () => {
-    $('cheat-note').textContent = vm.cheatNote
+    $('cheat-note').textContent = latestVm!.cheatNote
     $('cheat-modal').hidden = false
   }
   $('cheat-body').innerHTML = cheatFullHtml(CHEAT)
@@ -795,5 +902,5 @@ export function initShell(engine: Engine): void {
   })
 
   // 应用每次加载都从档案选择页开始（spec：不自动进入上次档案）
-  applyVm(vm)
+  applyVm(engine.openApp())
 }

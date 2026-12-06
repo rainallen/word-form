@@ -298,6 +298,86 @@ export interface ScopeLeafVm {
   on: boolean
 }
 
+/* ---- 错题本与待重做（11 票） ---- */
+
+/** 待重做队列行视图（错题本队列卡；badge 预告重做会出变式还是原题 / 隔天门槛） */
+export interface RedoRowVm {
+  /** 队列条目的原题 id */
+  qid: string
+  point: string
+  pre: string
+  post: string
+  given: string
+  /** 出题预告徽标：「变式 · 未做过」/「原题 · 已隔 N 天」/「今天错的 · 明天才可重做」 */
+  badge: string
+  /** 隔天（自然日）起可重做；当日错题为 false（行内不出重做按钮） */
+  canRedo: boolean
+}
+
+/** 错题本行（按考点分组视图）：句子 + 错对形式对照 + 最近错因与日期 */
+export interface WrongRowVm {
+  qid: string
+  pre: string
+  post: string
+  given: string
+  /** 正确形式（复习语境照常展示——做题时藏、复习时留） */
+  answer: string
+  /** 最近一次错误形式（纯步骤错无判错提交时为 null，只展示正确形式） */
+  lastWrong: string | null
+  /** 错因标签（练习来源列错因名；测验来源为「测验记错」） */
+  causeLabel: string
+  /** 最近记错日期（MM-DD） */
+  dateLabel: string
+  /** 累计记错次数 */
+  times: number
+  /** 在待重做队列中 */
+  inQueue: boolean
+  /** 该题的队列条目已隔天可重做 */
+  canRedo: boolean
+}
+
+/** 错题本按考点分组视图：薄弱排序 + 「只练这个考点」确认文案（引擎成文） */
+export interface WrongbookGroupVm {
+  point: string
+  /** 组头计数（如「5 条错题」） */
+  countLabel: string
+  /** 薄弱考点标记（条目数并列最多且 ≥2） */
+  weak: boolean
+  rows: WrongRowVm[]
+  /** 「只练这个考点」确认弹窗文案；确认后以临时范围开组（07 票 startPractice(tempPoint)） */
+  onlyThis: { title: string; body: string; ok: string }
+}
+
+/** 按单词列表视图的行（同一所给词聚合：错过次数求和，考点/错因/日期取最近一次） */
+export interface WordRowVm {
+  word: string
+  times: number
+  point: string
+  causeLabel: string
+  dateLabel: string
+}
+
+/** 错题本视图模型：队列 + 双维度（按考点分组 / 按单词列表）同出一份错题数据 */
+export interface WrongbookVm {
+  /** 错题本条目数（顶栏 tab 常驻 badge 同值；≠ 待重做数——移出队列的题仍是错题档案） */
+  badge: number
+  /** 队列卡标题（如「待重做 · 6 题」） */
+  queueTitle: string
+  queue: RedoRowVm[]
+  /** 存在隔天可重做的条目（重做入口的可用性） */
+  canRedo: boolean
+  /** 队列有条目但全部当日错时的说明；可重做 / 空队列为 null */
+  redoGateNote: string | null
+  /** 错题本非空而队列空时的说明；队列为 null */
+  queueEmptyNote: string | null
+  /** 按考点分组视图（薄弱排序在前） */
+  groups: WrongbookGroupVm[]
+  /** 按单词列表视图（错过次数降序） */
+  words: WordRowVm[]
+  /** 错题本空态提示；有错题为 null */
+  emptyHint: string | null
+}
+
 /** 范围树组头视图：组态（全选/半选/全不选）与计数文案由引擎成文 */
 export interface ScopeGroupVm {
   g: string
@@ -339,6 +419,8 @@ export interface AppVm {
   practice: PracticeSessionVm | null
   /** 测验会话视图（无进行中的测验、或档案切换后为 null） */
   quiz: QuizSessionVm | null
+  /** 错题本视图（未进入档案时为 null——错题数据按档案隔离） */
+  wrongbook: WrongbookVm | null
   /** 速查表浮层的提示行：作答期说明「只有全表、无本题相关」（q6），其余为通用说明 */
   cheatNote: string
   /** 速查表顶栏按钮锁定（测验进行中锁定置灰、交卷解锁；规则在引擎，壳只应用） */
@@ -396,6 +478,10 @@ export interface Engine {
   toggleStepDetail(step: 1 | 2 | 3): AppVm
   /** 解析后推进：下一题或组末小结 */
   nextQuestion(): AppVm
+  /* ---- 错题本与重做（11 票：隔天门槛 / 变式优先 / 全链路对才移出 / 再错排最前） ---- */
+  /** 开始重做：待重做队列里隔天（自然日）的条目全部入组（错题驱动，不受设置范围影响）；
+   *  每条优先出同考点未做过的变式题，用尽回退原题；走练习模式，全链路对才移出队列 */
+  startRedo(): AppVm
   /* ---- 测验（08 票：考试体验与交卷判分；10 票：复盘讲解；组卷跟随近期练习在 09 票） ---- */
   /** 开一张卷：范围内考频配比组卷（题数档位收卷），连续作答、无提示、不判步骤 */
   startQuiz(): AppVm

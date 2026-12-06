@@ -4,7 +4,7 @@
  */
 import type { QuestionRecord } from '../data/types'
 import { canonicalForm } from './normalize'
-import { gradeFill, shuffle } from './practice'
+import { gradeFill, redoEnqueue, shuffle } from './practice'
 import type { ProfileRecords } from './practice'
 import type { Rng } from './types'
 import type { QuizResultVm, QuizReviewDetailVm, QuizSessionVm } from './types'
@@ -77,23 +77,29 @@ export function gradeQuiz(session: QuizSession): boolean[] {
   return session.queue.map((q, i) => gradeFill(q, session.answers[i] ?? '').correct)
 }
 
+/** 交卷记档的错题载荷：题目 + 学生作答原文（错误形式进错题本展示） */
+export interface QuizWrong {
+  q: QuestionRecord
+  raw: string
+}
+
 /**
  * 交卷记档（唯一写点，原子）：错题 upsert 进错题本与待重做队列。
- * 测验语义只记对/错——不带步骤错因（causes 置空），错因四类计数不动（那是练习的记档）。
+ * 测验语义只记对/错——不带步骤错因（causes 置空），错因四类计数不动（那是练习的记档）；
+ * 待重做入队与练习同规则（再错提最前、新错排队尾——redoEnqueue 单源）。
  */
-export function commitQuizWrongs(records: ProfileRecords, wrongs: readonly QuestionRecord[], now: number): ProfileRecords {
-  for (const q of wrongs) {
+export function commitQuizWrongs(records: ProfileRecords, wrongs: readonly QuizWrong[], now: number): ProfileRecords {
+  for (const { q, raw } of wrongs) {
     const existing = records.wrongbook.find((w) => w.qid === q.id)
     if (existing) {
       existing.times += 1
       existing.lastAt = now
       existing.causes = []
+      existing.lastWrong = raw.trim()
     } else {
-      records.wrongbook.push({ qid: q.id, times: 1, lastAt: now, causes: [] })
+      records.wrongbook.push({ qid: q.id, times: 1, lastAt: now, causes: [], lastWrong: raw.trim() })
     }
-    if (!records.redo.some((r) => r.qid === q.id)) {
-      records.redo.push({ qid: q.id, queuedAt: now })
-    }
+    records.redo = redoEnqueue(records.redo, q.id, now)
   }
   return records
 }
