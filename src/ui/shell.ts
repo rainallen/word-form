@@ -2,7 +2,7 @@
  * UI 壳（spec：哑层）——只做视图渲染与事件转发：渲染引擎命令返回的视图模型、
  * 把界面事件转成引擎命令；不含任何业务规则（校验/拒绝原因/导航意图/提示文案都在引擎）。
  */
-import type { AppVm, Engine, PracticeQuestionVm, ProfileCardVm, StepVm } from '../engine'
+import type { AppVm, Engine, PracticeQuestionVm, ProfileCardVm, QuizQuestionVm, QuizResultVm, QuizSessionVm, StepVm } from '../engine'
 import type { Pos, SentencePart } from '../data'
 import { CHEAT } from '../data'
 import {
@@ -14,6 +14,7 @@ import {
   QUIZ_COUNT_OPTIONS,
   RECENT_MAX,
   RECENT_MIN,
+  formatDuration,
 } from '../engine'
 import { cheatFullHtml, cheatMiniHtml, diagramHtml, esc, givenHtml, partsLegendHtml, partsSentenceHtml } from './components'
 
@@ -31,6 +32,7 @@ function queryAll<T extends Element>(selector: string): T[] {
 
 /** 视图路由（原型 showView 语义）：切换唯一可见视图 */
 export function showView(id: string): void {
+  curView = id
   document.body.classList.toggle('picking', id === VIEW_PICK)
   for (const v of queryAll<HTMLElement>('.view')) {
     v.hidden = v.id !== id
@@ -39,7 +41,11 @@ export function showView(id: string): void {
     t.classList.toggle('on', t.dataset.view === id)
   }
   window.scrollTo({ top: 0 })
+  syncQuizTimer() // 测验计时随视图进入/离开起停（壳层机制）
 }
+
+/** 当前可见视图 id（showView 维护；测验计时器据此起停） */
+let curView = ''
 
 /* ---- toast（一次性提示；文案来自引擎 vm.notice） ---- */
 let toastTimer: number | undefined
@@ -345,13 +351,147 @@ function renderPractice(vm: AppVm): void {
 function applyVm(vm: AppVm): void {
   renderPick(vm)
   renderChip(vm)
+  renderTopbar(vm)
   renderProfileRows(vm)
   renderSettings(vm)
   renderPractice(vm)
+  renderQuiz(vm)
   if (vm.nav === 'pick') showView(VIEW_PICK)
   else if (vm.nav === 'home') showView(VIEW_HOME)
   else if (vm.nav === 'practice') showView(VIEW_PRACTICE)
+  else if (vm.nav === 'quiz') showView(VIEW_QUIZ)
   if (vm.notice) toast(vm.notice)
+}
+
+/* ---- 测验视图（08 票）：全部从 vm.quiz 渲染；作答期输入值由 vm 恢复 ---- */
+
+const VIEW_QUIZ = 'view-quiz'
+
+/**
+ * 作答期不整段重建题面（输入焦点留在 DOM 里）：只在阶段切换（空态/作答/结果）时
+ * 重建 #q-body；答题卡、已答计数、交卷门禁是题面外的元素，每次都按 vm 刷新。
+ * 初始 'none'：保证第一次渲染就把空态卡片画出来（否则空态永不出现）。
+ */
+let quizPhase: 'none' | 'empty' | 'answering' | 'result' = 'none'
+
+function quizCardHtml(q: QuizQuestionVm): string {
+  return `<article class="card quiz-card">
+    <div class="q-meta"><span class="idx">第 ${q.no} 题</span>
+      <span class="tag neutral">测验 · 连续作答 · 不判步骤</span></div>
+    <div class="sentence">${esc(q.pre)}<input class="fill-inline" data-i="${q.no - 1}" autocomplete="off" spellcheck="false" aria-label="第 ${q.no} 题答案" value="${esc(q.answer ?? '')}"> (${esc(q.given)}) ${esc(q.post)}</div>
+  </article>`
+}
+
+function quizResultHtml(r: QuizResultVm): string {
+  const rows = r.rows
+    .map(
+      (row) => `<div class="rrow">
+      <span class="ridx">${row.no}</span>
+      <span class="rq">${esc(row.pre)}<b class="${row.correct ? 'raw-ok' : 'raw-no'}">${esc(row.raw)}</b> (${esc(row.given)}) ${esc(row.post)}</span>
+      <span class="ans">正确答案 <b>${esc(row.answer)}</b></span>
+      <span class="tag ${row.correct ? 'oktag' : 'badtag'}">${esc(row.verdict)}</span>
+    </div>`,
+    )
+    .join('')
+  return `<div class="card">
+    <div class="hero"><div class="hero-num">${r.score}</div><div class="hero-side">${esc(r.line)}</div></div>
+    <p class="sub" style="margin:0 0 10px">${esc(r.note)}</p>
+    ${rows}
+    <div class="next-row"><button type="button" class="btn primary" id="q-again">重新测验</button></div>
+  </div>`
+}
+
+/** 测验条（计时/建议用时/已答/速查锁/答题卡）：无输入元素，每次按 vm 整刷 */
+function renderQuizBar(q: QuizSessionVm | null): void {
+  const bar = $('q-bar')
+  if (!q) {
+    bar.hidden = true
+    quizStartMs = null
+    return
+  }
+  bar.hidden = false
+  $('q-suggest').textContent = q.suggestLabel
+  const lock = $('q-lock')
+  lock.textContent = q.lockTag
+  lock.className = `tag ${q.result ? 'oktag' : 'wtag'}`
+  const answered = $('q-answered')
+  const sheet = $('q-sheet')
+  if (q.result) {
+    $('q-timer').textContent = q.result.durationLabel // 交卷冻结：用时出自引擎（权威计时）
+    answered.hidden = true
+    sheet.hidden = true
+    quizStartMs = null
+  } else {
+    answered.hidden = false
+    answered.textContent = q.answeredLabel ?? ''
+    sheet.hidden = false
+    sheet.innerHTML = (q.sheet ?? [])
+      .map((c) => `<span class="cell${c.answered ? ' answered' : ''}">${c.no}</span>`)
+      .join('')
+    quizStartMs = q.startedAtMs // 走秒显示 = 引擎格式化(现在 − 引擎起点)；规则在引擎，壳只刷数字
+    refreshQuizClock()
+  }
+}
+
+function renderQuiz(vm: AppVm): void {
+  const q = vm.quiz
+  renderQuizBar(q)
+  const phase: typeof quizPhase = !q ? 'empty' : q.questions ? 'answering' : 'result'
+  if (phase !== quizPhase) {
+    quizPhase = phase
+    const body = $('q-body')
+    if (phase === 'empty') {
+      body.innerHTML = `<div class="card empty">
+        <h3>开始一张测验卷</h3>
+        <p class="sub">模拟真实考试：连续作答、无提示、不判步骤。范围内按考频配比出卷；交卷统一判分（与练习同口径），只记对 / 错进错题本。进行中速查表锁定、计时自控。</p>
+        <div class="next-row"><button type="button" class="btn primary" id="q-start">开始测验</button></div>
+      </div>`
+    } else if (phase === 'answering') {
+      body.innerHTML = q!.questions!.map(quizCardHtml).join('')
+    } else {
+      body.innerHTML = quizResultHtml(q!.result!)
+    }
+  }
+  const submitbar = $('q-submitbar')
+  if (phase === 'answering') {
+    ;($('q-submit') as HTMLButtonElement).disabled = q!.canSubmit === false // 未答完禁交卷
+    $('q-submit-note').textContent = q!.submitNote ?? ''
+    submitbar.hidden = false
+  } else {
+    submitbar.hidden = true
+  }
+  syncQuizTimer()
+}
+
+/* ---- 测验计时（壳层机制，规则在引擎）：走秒显示 = 引擎格式化(现在 − 引擎起点)。 ----
+ * 计时间隔随测验视图进入/离开起停（不空转），数值按引擎起点连续累计（考试语义：
+ * 离开视图时间照算），交卷后由引擎的冻结 durationLabel 接管——单一权威，两口径不分裂。 */
+
+/** 当前作答卷的引擎开考时刻（renderQuizBar 维护）；null = 无进行中作答（不走秒） */
+let quizStartMs: number | null = null
+let quizTick: number | undefined
+
+function refreshQuizClock(): void {
+  if (quizStartMs !== null) $('q-timer').textContent = formatDuration(Date.now() - quizStartMs)
+}
+
+function syncQuizTimer(): void {
+  const shouldRun = curView === VIEW_QUIZ && quizPhase === 'answering'
+  if (shouldRun && quizTick === undefined) {
+    refreshQuizClock()
+    quizTick = window.setInterval(refreshQuizClock, 1000)
+  } else if (!shouldRun && quizTick !== undefined) {
+    window.clearInterval(quizTick)
+    quizTick = undefined
+  }
+}
+
+/* ---- 顶栏速查表按钮：锁定态（禁用 + 文案）完全由引擎 vm 驱动 ---- */
+
+function renderTopbar(vm: AppVm): void {
+  const btn = $('btn-cheat-top') as HTMLButtonElement
+  btn.disabled = vm.cheatLocked
+  btn.textContent = vm.cheatLabel
 }
 
 /* ---- 通用确认框（回调只由壳持有；删除的两次确认在此链成两段） ---- */
@@ -556,6 +696,22 @@ export function initShell(engine: Engine): void {
     const fill = e.target as HTMLInputElement
     applyVm(engine.submitFill(fill.value))
   })
+
+  // 测验视图：输入即时登记（引擎驱动答题卡与门禁；题面不重建——焦点留在输入框）
+  const qBody = $('q-body')
+  qBody.addEventListener('input', (e) => {
+    const inp = e.target as HTMLInputElement
+    if (!inp.classList.contains('fill-inline')) return
+    applyVm(engine.setQuizAnswer(Number(inp.dataset.i), inp.value))
+  })
+  qBody.addEventListener('click', (e) => {
+    const target = e.target as Element
+    if (target.closest('#q-start') || target.closest('#q-again')) {
+      applyVm(engine.startQuiz()) // 新卷的引擎起点即计时起点，壳不另设零点
+    }
+  })
+  // 交卷按钮在 #q-submitbar（题面外的常驻元素），单独接线
+  $('q-submit').addEventListener('click', () => applyVm(engine.submitQuiz()))
 
   // 弹层通用关闭机制：点遮罩 / Esc（新弹层注册进 MODAL_IDS 即得两路关闭；
   // 各弹层自己的 × / 取消 / 确定按钮在下方各自接）

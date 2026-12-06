@@ -176,6 +176,79 @@ export interface PracticeSessionVm {
   sessionNote: string
 }
 
+/**
+ * 测验题面视图（08 票）：只有作答所需字段——考点/词性/正确答案/难度一律不进
+ * （防泄底由类型形状保证；正确信息只进交卷后的结果视图）。
+ */
+export interface QuizQuestionVm {
+  /** 卷内序号（1 起） */
+  no: number
+  pre: string
+  post: string
+  given: string
+  /** 学生当前输入原文（未答为 null）——壳重渲染时恢复输入值 */
+  answer: string | null
+}
+
+/** 交卷后的复盘行视图（08 票：句子 + 作答 vs 正确 + 对错；完整讲解在 10 票长出） */
+export interface QuizReviewRowVm {
+  no: number
+  pre: string
+  post: string
+  given: string
+  /** 学生作答原文（交卷要求全答，故恒非空） */
+  raw: string
+  /** 正确形式（只属交卷后的信息） */
+  answer: string
+  correct: boolean
+  /** 对/错标记文案（引擎成文） */
+  verdict: string
+}
+
+/** 交卷结果视图：分数 + 对/题数 + 用时（权威计时出自引擎 clock） */
+export interface QuizResultVm {
+  /** 分数（百分制取整） */
+  score: number
+  correct: number
+  total: number
+  /** 冻结用时文案（mm:ss） */
+  durationLabel: string
+  /** 结果主行文案（如「50 分 · 答对 2 / 4 题 · 用时 01:05」） */
+  line: string
+  /** 结果说明（错题去向 + 测验只记对错） */
+  note: string
+  rows: QuizReviewRowVm[]
+}
+
+/** 答题卡格子视图 */
+export interface QuizSheetCellVm {
+  no: number
+  answered: boolean
+}
+
+/** 测验会话视图：questions 与 result 互斥（作答中 / 已交卷出分） */
+export interface QuizSessionVm {
+  /** 作答期题面列表；交卷后为 null */
+  questions: QuizQuestionVm[] | null
+  /** 答题卡格子（作答期实时驱动）；交卷后为 null */
+  sheet: QuizSheetCellVm[] | null
+  /** 已答计数文案（如「已答 3 / 10」）；交卷后为 null */
+  answeredLabel: string | null
+  /** 交卷门禁说明（含差额，如「还差 2 题」/「全部答完，可以交卷」）；交卷后为 null */
+  submitNote: string | null
+  /** 未答完为 false（交卷按钮禁用——门禁规则在引擎）；交卷后为 null */
+  canSubmit: boolean | null
+  /** 速查锁标签文案（进行中锁定 / 交卷后解锁；两态都由引擎成文） */
+  lockTag: string
+  /** 建议用时提示（每题约一分钟，不强制） */
+  suggestLabel: string
+  /** 开考时刻（引擎 clock 的 ms 纪元值）：壳的走秒显示 = 引擎格式化(现在 − 起点)，
+   *  计时权威在引擎、壳不做规则只刷数字；交卷后为 null（显示切换为冻结的 durationLabel） */
+  startedAtMs: number | null
+  /** 交卷结果；作答期为 null */
+  result: QuizResultVm | null
+}
+
 /** 范围树叶子的勾选视图 */
 export interface ScopeLeafVm {
   name: string
@@ -221,12 +294,18 @@ export interface AppVm {
   suggestedAv: number
   /** 练习会话视图（无进行中的练习、或档案切换后为 null） */
   practice: PracticeSessionVm | null
+  /** 测验会话视图（无进行中的测验、或档案切换后为 null） */
+  quiz: QuizSessionVm | null
   /** 速查表浮层的提示行：作答期说明「只有全表、无本题相关」（q6），其余为通用说明 */
   cheatNote: string
+  /** 速查表顶栏按钮锁定（测验进行中锁定置灰、交卷解锁；规则在引擎，壳只应用） */
+  cheatLocked: boolean
+  /** 速查表顶栏按钮文案（锁定态点名「测验中锁定」；随状态变化的文案出自引擎） */
+  cheatLabel: string
   /** 设置页视图（未进入档案时为 null——设置按档案存） */
   settings: SettingsVm | null
-  /** 命令后的导航意图：'pick' 回选择页、'home' 进首页、'practice' 进练习页；null = 原地不动 */
-  nav: 'pick' | 'home' | 'practice' | null
+  /** 命令后的导航意图：'pick' 回选择页、'home' 进首页、'practice' 进练习页、'quiz' 进测验页；null = 原地不动 */
+  nav: 'pick' | 'home' | 'practice' | 'quiz' | null
   /** 一次性提示（欢迎语 / 操作结果 / 拒绝原因）；null = 无 */
   notice: string | null
 }
@@ -274,4 +353,11 @@ export interface Engine {
   toggleStepDetail(step: 1 | 2 | 3): AppVm
   /** 解析后推进：下一题或组末小结 */
   nextQuestion(): AppVm
+  /* ---- 测验（08 票：考试体验与交卷判分；组卷跟随近期练习在 09 票） ---- */
+  /** 开一张卷：范围内考频配比组卷（题数档位收卷），连续作答、无提示、不判步骤 */
+  startQuiz(): AppVm
+  /** 登记一题作答原文（实时驱动答题卡与交卷门禁；空白不算已答；判分只在交卷时发生） */
+  setQuizAnswer(index: number, text: string): AppVm
+  /** 交卷：全卷统一按规范化口径判分（与练习一致）、只记对/错进错题本、冻结用时并出分 */
+  submitQuiz(): AppVm
 }

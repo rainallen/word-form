@@ -6,7 +6,7 @@
     <title>适当形式填空 · 步骤训练</title>
   </head>
   <body>
-    <!-- 顶栏：速查表按钮（测验锁定逻辑后续票接）+ 档案 chip（点击回档案选择） -->
+    <!-- 顶栏：速查表按钮（测验进行中引擎置锁定态）+ 档案 chip（点击回档案选择） -->
     <header class="topbar">
       <div class="brand"><b>适当形式填空 · 步骤训练</b><span class="tag">天津中考</span></div>
       <nav class="tabs" id="tabs">
@@ -37,7 +37,7 @@
         <div class="view-head">
           <div>
             <h2>练习<span class="sub-tag">三步引导 · 每步拦截 · 一轮制随机</span></h2>
-            <p class="sub">判词性 → 选考点 → 填形式。题卡不显示考点与难度标签；每步选错立即拦截，判分与考试同口径。</p>
+            <p class="sub">判词性 → 选考点 → 填形式。题卡不带考点标签；每步选错立即拦截，判分与考试同口径。</p>
           </div>
         </div>
         <div class="temp-banner" id="p-temp-banner" hidden></div>
@@ -45,10 +45,25 @@
         <div id="p-body"></div>
       </section>
 
+      <!-- 测验（08 票）：连续作答、无提示；进行中速查锁定、答题卡实时计数、未答完禁交卷；交卷统一判分 -->
       <section class="view" id="view-quiz" hidden>
         <div class="view-head">
-          <h2>测验</h2>
-          <p class="sub">模拟考试与复盘（骨架占位，08 票落地）。</p>
+          <div>
+            <h2>测验<span class="sub-tag">模拟真实考试 · 无提示 · 交卷后判分</span></h2>
+            <p class="sub">连续作答，不判步骤、不给线索。进行中速查表锁定，交卷统一判分、复盘随时可查。</p>
+          </div>
+        </div>
+        <div class="quiz-bar" id="q-bar" hidden>
+          <span class="timer" id="q-timer">00:00</span>
+          <span id="q-suggest"></span>
+          <span id="q-answered"></span>
+          <span class="tag wtag" id="q-lock"></span>
+          <div class="sheet" id="q-sheet"></div>
+        </div>
+        <div id="q-body"></div>
+        <div class="quiz-submit" id="q-submitbar" hidden>
+          <button class="btn primary" id="q-submit" disabled>交卷判分</button>
+          <span class="note" id="q-submit-note"></span>
         </div>
       </section>
 

@@ -340,7 +340,7 @@ export function sessionVm(session: PracticeSession | null): PracticeSessionVm | 
   const modeNote = session.tempPoint
     ? '临时范围 · 仅本次生效'
     : `本轮进度 ${done} / ${session.roundTotal} · 范围内随机、不重复（一轮制）`
-  const sessionNote = `${modeNote} · 一组 ${session.queue.length} 题 · 题卡不显示考点 / 难度`
+  const sessionNote = `${modeNote} · 一组 ${session.queue.length} 题 · 题卡不带考点标签`
   const question = questionVm(session)
   if (question) {
     return { question, summary: null, progressLabel: `第 ${question.no} / ${question.total} 题`, tempScope, sessionNote }

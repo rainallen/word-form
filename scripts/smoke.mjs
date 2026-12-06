@@ -1,5 +1,5 @@
 /**
- * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；07 票加设置页范围树与档位；15 票加测验与断网终验）。
+ * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；07 票加设置页范围树与档位；08 票加测验闭环；15 票加断网终验）。
  *
  * 用法：npm run build && npm run test:smoke
  * 前置：本机装有 Edge 或 Chrome（playwright-core 经 channel 驱动系统浏览器，不下载浏览器）。
@@ -55,6 +55,10 @@ page.on('console', (m) => {
 
 let passed = 0
 const failures = []
+const toSec = (t) => {
+  const [m, s] = String(t).split(':').map(Number)
+  return m * 60 + s
+}
 async function check(label, cond) {
   if (cond) {
     passed++
@@ -202,6 +206,48 @@ try {
   await page.click('#set-pcount .seg-btn[data-v="5"]')
   await check('练习题数档位选中 5', await page.isVisible('#set-pcount .seg-btn.on[data-v="5"]'))
   await check('档位保存提示出现', await page.isVisible('#toast:has-text("已保存")'))
+
+  // 8.5 测验闭环（08 票）：锁定 → 实时已答 → 门禁 → 计时起停/冻结 → 交卷出分 → 解锁
+  await page.click('[data-view="view-quiz"]')
+  await check('测验页显示开始入口', await page.isVisible('#q-start'))
+  await check('开考前速查表按钮可点', !(await page.locator('#btn-cheat-top').isDisabled()))
+  await page.click('#q-start')
+  await check('卷面题卡出现（连续作答）', await page.isVisible('#q-body .quiz-card'))
+  await check('作答期无考点标签', !(await page.isVisible('#q-body .tag.kp')))
+  await check('测验中速查表按钮置灰', await page.locator('#btn-cheat-top').isDisabled())
+  await check('锁定标签可见', await page.isVisible('#q-lock:has-text("锁定")'))
+  await check('建议用时提示出现', await page.isVisible('#q-suggest:has-text("建议用时")'))
+  await check('计时器走动', await page
+    .waitForFunction(() => document.getElementById('q-timer')?.textContent !== '00:00', null, { timeout: 4000 })
+    .then(() => true, () => false))
+  await check('未答完交卷禁用', await page.locator('#q-submit').isDisabled())
+  await check('差额说明出现', await page.isVisible('#q-submit-note:has-text("还差")'))
+
+  const fills = page.locator('.fill-inline')
+  const quizN = await fills.count()
+  await fills.nth(0).fill('zzz')
+  await check('答题卡格子点亮', await page.isVisible('#q-sheet .cell.answered'))
+  await check('已答计数实时推进', await page.isVisible('#q-answered:has-text("已答 1 /")'))
+  for (let i = 1; i < quizN; i++) await fills.nth(i).fill('zzz')
+  await check('答完全部后交卷解锁', !(await page.locator('#q-submit').isDisabled()))
+  await check('答完说明切换', await page.isVisible('#q-submit-note:has-text("可以交卷")'))
+
+  // 计时按引擎起点连续累计：离开视图期间不暂停、回视图后不回退（考试语义）
+  await page.click('[data-view="view-home"]')
+  const beforeLeave = toSec(await page.textContent('#q-timer'))
+  await page.waitForTimeout(1300)
+  await page.click('[data-view="view-quiz"]')
+  await check('离开视图期间计时照算（不暂停不回退）', toSec(await page.textContent('#q-timer')) >= beforeLeave + 1)
+
+  await page.click('#q-submit')
+  await check('交卷出分（分数 + 对/题数 + 用时）', await page.isVisible('#q-body .hero-side:has-text("答对")'))
+  await check('复盘行齐卷面题数', (await page.locator('#q-body .rrow').count()) === quizN)
+  await check('交卷后速查表解锁', !(await page.locator('#btn-cheat-top').isDisabled()))
+  await check('解锁标签切换', await page.isVisible('#q-lock:has-text("已解锁")'))
+  const frozen = await page.textContent('#q-timer')
+  await page.waitForTimeout(1300)
+  await check('交卷后计时冻结', (await page.textContent('#q-timer')) === frozen)
+  await check('重新测验入口出现', await page.isVisible('#q-again'))
 
   // 9. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })
