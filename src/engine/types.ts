@@ -403,6 +403,39 @@ export interface SettingsVm {
   recent: number
 }
 
+/* ---- 首页（13 票） ---- */
+
+/** 今日摘要的一块：主值 + 值旁小单位（如「12 题」「67%」「全部 27 / 27」） */
+export interface HomeTileVm {
+  value: string
+  /** 值后的小号单位/对照（如「题」「/ 27」）；无为 null */
+  unit: string | null
+  label: string
+}
+
+/** 练习/测验大入口：头部副注（题数随档位）+ 主按钮文案 */
+export interface HomeEntryVm {
+  /** 头部副注（如「10 题 · 一组十分钟内收尾」） */
+  note: string
+  action: string
+}
+
+/** 首页视图模型：今日摘要 + 大小入口 + 出题说明；文案全部出自引擎，壳零派生计算 */
+export interface HomeVm {
+  /** 头部标签（如「小林的主场」） */
+  titleTag: string
+  /** 今日摘要空态行（当日还没做完过题）；有数据为 null——今日两块随之隐去，不出现空仪表 */
+  todayEmpty: string | null
+  /** 摘要块（有数据 5 块：今日练/正确率/待重做/当前范围/本轮进度；空态 3 块常驻） */
+  tiles: HomeTileVm[]
+  practiceEntry: HomeEntryVm
+  quizEntry: HomeEntryVm
+  /** 「出题怎么选」练习行（一轮制；与 07 票行为一致） */
+  algoPractice: string
+  /** 「出题怎么选」测验行（近期跟随；N = 设置值，与 09 票行为一致） */
+  algoQuiz: string
+}
+
 /** 档案命令的返回视图模型：UI 壳所需的一切（导航意图与提示文案也在其中，壳不做派生计算） */
 export interface AppVm {
   /** 命令是否生效（false = 被引擎拒绝，状态未变，notice 说明原因） */
@@ -421,6 +454,8 @@ export interface AppVm {
   quiz: QuizSessionVm | null
   /** 错题本视图（未进入档案时为 null——错题数据按档案隔离） */
   wrongbook: WrongbookVm | null
+  /** 首页视图（未进入档案时为 null——摘要与范围按档案隔离） */
+  home: HomeVm | null
   /** 速查表浮层的提示行：作答期说明「只有全表、无本题相关」（q6），其余为通用说明 */
   cheatNote: string
   /** 速查表顶栏按钮锁定（测验进行中锁定置灰、交卷解锁；规则在引擎，壳只应用） */

@@ -107,6 +107,18 @@ try {
   await page.waitForTimeout(200)
   await check('进入档案后到首页', await page.isVisible('#view-home'))
   await check('欢迎语出现', await page.isVisible('#toast:has-text("欢迎回来")'))
+
+  // 5.5 首页首日空态（13 票）：空态行 + 常驻三块，今日两块不出现；说明卡与小入口齐备
+  await check('首日空态行出现（今天还没练）', await page.isVisible('#home-today-empty:has-text("今天还没练，来 10 题？")'))
+  await check('空态只有常驻三块（不出空仪表）', (await page.locator('#home-tiles .tile').count()) === 3)
+  await check('空态不出今日练/正确率块', !(await page.isVisible('#home-tiles .tile .t-label:has-text("今日练")')))
+  await check('头部标签点名档案', await page.isVisible('#home-title-tag:has-text("小林")'))
+  await check('出题说明卡练习行（一轮制）', await page.isVisible('#home-algo-practice:has-text("本轮已做")'))
+  await check('出题说明卡测验行（近期跟随，N=设置值）', await page.isVisible('#home-algo-quiz:has-text("最近 3 次")'))
+  await check('练习大入口副注带题数', await page.isVisible('#home-practice-note:has-text("10 题")'))
+  await check('测验大入口副注带题数', await page.isVisible('#home-quiz-note:has-text("10 题")'))
+  await check('四个小入口齐备（方法/错题本/学情报告/设置）', (await page.locator('.home-small [data-view]').count()) === 4)
+  await check('首日错题本小入口无 badge', !(await page.isVisible('#home-wb-badge')))
   await page.click('#chip')
   await check('chip 回到选择页', await page.isVisible('#view-pick'))
 
@@ -295,6 +307,23 @@ try {
   await page.click('#cf-ok')
   check('确认后以临时范围进入练习（横幅出现）', await page.isVisible('#p-temp-banner'))
   check('临时范围横幅点名仅本次生效', await page.isVisible('#p-temp-banner:has-text("仅本次")'))
+
+  // 8.8 首页摘要刷新与大入口直达（13 票）：练习/测验做完后回首页即刷新；大入口直接开组/开卷
+  await page.click('[data-view="view-home"]')
+  await check('回首页摘要出今日两块', (await page.locator('#home-tiles .tile .t-label:has-text("今日练")').count()) === 1)
+  await check('空态行隐去', !(await page.isVisible('#home-today-empty')))
+  await check(
+    '今日练 = 练习 1 题 + 测验整卷（练习后回首页即刷新）',
+    await page.isVisible(`#home-tiles .tile:has-text("今日练") .t-val:has-text("${1 + quizN}")`),
+  )
+  await check('错题本小入口 badge 出现', await page.isVisible('#home-wb-badge'))
+  await page.click('#home-go-practice')
+  await check('练习大入口直达开组（题卡出现）', await page.isVisible('#p-body .q-card'))
+  await check('直达落在练习视图', await page.isVisible('#view-practice:not([hidden])'))
+  await page.click('[data-view="view-home"]')
+  await page.click('#home-go-quiz')
+  await check('测验大入口直达开卷（卷面出现）', await page.isVisible('#q-body .quiz-card'))
+  await check('直达落在测验视图', await page.isVisible('#view-quiz:not([hidden])'))
 
   // 9. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })

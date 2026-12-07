@@ -123,6 +123,45 @@ export interface RedoItem {
   queuedAt: number
 }
 
+/* ---- 每日练习计数（13 票首页「今日练 / 今日正确率」的数据源） ---- */
+
+/** 一天的练习计数：练习/重做按题累计，测验按卷累计（交卷一次记全卷） */
+export interface DailyCount {
+  /** 做完的题数（按次计：练习/重做每 resolved 一题 +1，测验交卷 +卷面题数） */
+  done: number
+  /** 全对题数（练习「一次过关」+ 测验判对——与错题本「记错」的边界一致） */
+  clean: number
+}
+
+/** daily 保留的天数（日期键倒序裁剪，防无界增长；量级对齐报告的「近 30 条」） */
+export const DAILY_KEEP = 30
+
+/** 本地日历日键（YYYY-MM-DD）——与隔天门槛（dayGap）同一「自然日」口径 */
+export function dayKey(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** 读今日计数（缺日为零值；首页摘要与累计共用） */
+export function todayCount(daily: Record<string, DailyCount>, now: number): DailyCount {
+  return daily[dayKey(now)] ?? { done: 0, clean: 0 }
+}
+
+/** 今日计数累加（练习一题 {1, clean?1:0}；测验一卷 {题数, 判对数}）并裁到最近 DAILY_KEEP 天 */
+export function bumpDaily(
+  daily: Record<string, DailyCount>,
+  now: number,
+  done: number,
+  clean: number,
+): Record<string, DailyCount> {
+  const key = dayKey(now)
+  const prev = daily[key] ?? { done: 0, clean: 0 }
+  const next = { ...daily, [key]: { done: prev.done + done, clean: prev.clean + clean } }
+  const keys = Object.keys(next).sort() // 键形 YYYY-MM-DD，字典序即日期序
+  for (const k of keys.slice(0, Math.max(0, keys.length - DAILY_KEEP))) delete next[k]
+  return next
+}
+
 /**
  * 待重做入队 / 提前（队列唯一写路径，练习与测验共用）：
  * 已在队列的题再错 → 提到**最前**并刷新入队时间（「隔天可重做」从再错当天重新起算）；
@@ -139,6 +178,8 @@ export interface ProfileRecords {
   causes: Record<WrongCause, number>
   wrongbook: WrongRecord[]
   redo: RedoItem[]
+  /** 每日练习计数（键 = 本地日历日 YYYY-MM-DD，只保最近 DAILY_KEEP 天） */
+  daily: Record<string, DailyCount>
 }
 
 const RECORDS_LEAF = 'records'
@@ -148,7 +189,25 @@ export function emptyRecords(): ProfileRecords {
     causes: { 词性判错: 0, 考点判错: 0, 形式错: 0, 拼写错: 0 },
     wrongbook: [],
     redo: [],
+    daily: {},
   }
+}
+
+/** 读入校验：daily 只收 {done, clean} 均为非负整数的日条目（脏键丢弃） */
+function validDaily(raw: unknown): Record<string, DailyCount> {
+  if (typeof raw !== 'object' || raw === null) return {}
+  const out: Record<string, DailyCount> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v !== 'object' || v === null) continue
+    const { done, clean } = v as Record<string, unknown>
+    if (
+      Number.isInteger(done) && (done as number) >= 0 &&
+      Number.isInteger(clean) && (clean as number) >= 0
+    ) {
+      out[k] = { done: done as number, clean: clean as number }
+    }
+  }
+  return out
 }
 
 /** 读档案学习记录：缺键/损坏 → 空记录（含全部四类零值计数） */
@@ -156,7 +215,7 @@ export function loadRecords(storage: StorageAdapter, profileId: string): Profile
   const doc = readDoc<ProfileRecords>(storage, profileKey(profileId, RECORDS_LEAF))
   if (!doc) return emptyRecords()
   const base = emptyRecords()
-  return { ...base, ...doc, causes: { ...base.causes, ...doc.causes } }
+  return { ...base, ...doc, causes: { ...base.causes, ...doc.causes }, daily: validDaily(doc.daily) }
 }
 
 export function saveRecords(storage: StorageAdapter, profileId: string, records: ProfileRecords): void {
