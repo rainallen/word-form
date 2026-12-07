@@ -9,7 +9,7 @@ import type { QuestionRecord, ScopeGroup } from '../data/types'
 import { profileKey, readDoc, writeDoc, SCHEMA_VERSION } from './persistence'
 import type { StorageAdapter } from './types'
 import type { ProfileRecords, WrongRecord } from './practice'
-import { WRONG_CAUSES, loadRecords, saveRecords } from './practice'
+import { WRONG_CAUSES, loadRecords, saveRecords, validDaily } from './practice'
 import { loadRound, saveRound, type RoundState } from './round'
 import { loadRecent, saveRecent, type RecentState } from './recent'
 import {
@@ -176,6 +176,8 @@ export function parseBackup(text: string): BackupData | string {
       causes: Object.fromEntries(WRONG_CAUSES.map((k) => [k, causes[k] as number])) as Record<WrongCause, number>,
       wrongbook: d.records.wrongbook as WrongRecord[],
       redo: d.records.redo as { qid: string; queuedAt: number }[],
+      // 每日统计是可再生的缓存量：沿 loadRecords 的 validDaily 容错（缺段 → 空、脏条目丢弃）
+      daily: validDaily(d.records.daily),
     },
     round: { done: d.round.done, bias: d.round.bias },
     recent: { ever: d.recent.ever, groups: d.recent.groups },

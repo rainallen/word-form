@@ -464,17 +464,23 @@ describe('揭示与记档（错题本 / 待重做 / 错因四类按档案持久�
         causes: Record<string, number>
         wrongbook: Array<{ qid: string; times: number; causes: string[]; lastWrong: string }>
         redo: Array<{ qid: string }>
+        daily: Record<string, { done: number; clean: number }>
       }
     }
     expect(doc.schemaVersion).toBe(1)
     return doc.data
   }
 
-  it('一次过关不写任何学习记录键（既不计数也不进错题本）', () => {
+  it('一次过关只记今日计数（错因计数/错题本/待重做都不动）', () => {
     const { engine, storage } = entered(SOLO_BANK)
     toStage3(engine)
     engine.submitFill('more carefully')
-    expect(storage.get(RECORDS_KEY)).toBeNull()
+    const data = readRecords(storage)
+    expect(data.causes).toEqual({ 词性判错: 0, 考点判错: 0, 形式错: 0, 拼写错: 0 })
+    expect(data.wrongbook).toEqual([])
+    expect(data.redo).toEqual([])
+    // 13 票起今日摘要需要数据源：一次过关唯一落档的是当日计数（键 = 本地日历日，断言值不断言键）
+    expect(Object.values(data.daily)).toEqual([{ done: 1, clean: 1 }])
   })
 
   it('中途错最终对（flawed）：解析点名「最终填对」，错因计数/错题本/待重做一次原子落档', () => {

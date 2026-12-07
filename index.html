@@ -25,11 +25,46 @@
     </header>
 
     <main>
-      <!-- 以下视图除设置页档案管理外均为骨架占位：内容与业务状态随后续票从引擎命令的返回渲染 -->
+      <!-- 首页（13 票）：今日摘要（五块；当日无数据时空态行 + 常驻三块）+ 练习/测验大入口 + 四个小入口 + 出题说明卡 -->
       <section class="view" id="view-home" hidden>
         <div class="view-head">
-          <h2>首页</h2>
-          <p class="sub">今日摘要与练习/测验入口（骨架占位，13 票落地）。</p>
+          <div>
+            <h2>首页<span class="sub-tag" id="home-title-tag"></span></h2>
+            <p class="sub">档案常驻右上角、点击随时切换。摘要卡让「待重做」和「当前范围」始终可见——范围的后果落在首页，改范围去设置页。</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="today-head"><h3>今日摘要</h3>
+            <span class="note">今日练 = 练习 / 重做做完的题 + 测验交卷的题；正确率按「一次过关 / 测验判对」计</span></div>
+          <p class="today-empty" id="home-today-empty" hidden></p>
+          <div class="tiles" id="home-tiles"></div>
+        </div>
+
+        <div class="big-entries">
+          <div class="big-entry prac">
+            <div class="be-head"><b>练习</b><span id="home-practice-note"></span></div>
+            <p>范围内随机、不重复（一轮制）· 三步引导：判词性 → 定考点 → 填形式 · 词性选错自动成分着色拦截 · 做完一题即在解析里解锁它的相关速查</p>
+            <button type="button" class="btn primary" id="home-go-practice">开始练习</button>
+          </div>
+          <div class="big-entry quiz">
+            <div class="be-head"><b>测验</b><span id="home-quiz-note"></span></div>
+            <p>组卷跟着近期练习走、避开近期原题 · 进行中速查表锁定 · 交卷后错题展开完整讲解、对题收起只留对勾</p>
+            <button type="button" class="btn primary" id="home-go-quiz">开始测验</button>
+          </div>
+        </div>
+
+        <div class="home-small">
+          <button type="button" class="btn" data-view="view-method">方法</button>
+          <button type="button" class="btn" data-view="view-wrongbook">错题本 <span class="badge" id="home-wb-badge" hidden></span></button>
+          <button type="button" class="btn" data-view="view-report">学情报告</button>
+          <button type="button" class="btn" data-view="view-settings">设置</button>
+        </div>
+
+        <div class="card">
+          <h3 class="algo-title">出题怎么选<span class="sub-tag">练习 / 测验共用「范围」（设置页定，默认全部）</span></h3>
+          <div class="algo-row"><span class="algo-k">练习</span><span class="algo-flow" id="home-algo-practice"></span></div>
+          <div class="algo-row"><span class="algo-k">测验</span><span class="algo-flow" id="home-algo-quiz"></span></div>
         </div>
       </section>
 
