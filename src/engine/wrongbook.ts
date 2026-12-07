@@ -61,8 +61,8 @@ function dateLabel(ms: number): string {
   return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** 错因标签：练习来源列错因名；测验来源（无步骤错因）点名测验语义 */
-function causeLabelOf(w: WrongRecord): string {
+/** 错因标签：练习来源列错因名；测验来源（无步骤错因）点名测验语义（错题本与学情报告共用） */
+export function causeLabelOf(w: WrongRecord): string {
   return w.causes.length > 0 ? w.causes.join('、') : '测验记错'
 }
 
@@ -73,6 +73,31 @@ function onlyThisConfirm(point: string): WrongbookGroupVm['onlyThis'] {
     body: `将以临时范围开始一组练习：只出「${point}」的题（优先没做过的），设置页的长期范围保持不变。`,
     ok: '开始练习',
   }
+}
+
+/**
+ * 按单词聚合行（14 票从 wrongbookVm 抽出单源）：同一所给词聚合——次数求和、考点/错因/日期取最近一次，
+ * 次数降序（并列按最近记错、再并列按词序）。错题本「按单词」维度与学情报告「高频错词」同源共用。
+ */
+export function wordRows(entries: readonly { w: WrongRecord; q: QuestionRecord }[]): WordRowVm[] {
+  const byWord = new Map<string, { word: string; times: number; latest: { w: WrongRecord; q: QuestionRecord } }>()
+  for (const e of entries) {
+    const cur = byWord.get(e.q.given)
+    if (!cur) byWord.set(e.q.given, { word: e.q.given, times: e.w.times, latest: e })
+    else {
+      cur.times += e.w.times
+      if (e.w.lastAt > cur.latest.w.lastAt) cur.latest = e
+    }
+  }
+  return [...byWord.values()]
+    .sort((a, b) => b.times - a.times || b.latest.w.lastAt - a.latest.w.lastAt || a.word.localeCompare(b.word))
+    .map((v) => ({
+      word: v.word,
+      times: v.times,
+      point: v.latest.q.point,
+      causeLabel: causeLabelOf(v.latest.w),
+      dateLabel: dateLabel(v.latest.w.lastAt),
+    }))
 }
 
 /**
@@ -159,24 +184,7 @@ export function wrongbookVm(
   }))
 
   // 按单词列表（同一 given 词的全部错题记录聚合：次数求和、其余取最近一次）
-  const byWord = new Map<string, { word: string; times: number; latest: { w: WrongRecord; q: QuestionRecord } }>()
-  for (const e of entries) {
-    const cur = byWord.get(e.q.given)
-    if (!cur) byWord.set(e.q.given, { word: e.q.given, times: e.w.times, latest: e })
-    else {
-      cur.times += e.w.times
-      if (e.w.lastAt > cur.latest.w.lastAt) cur.latest = e
-    }
-  }
-  const words: WordRowVm[] = [...byWord.values()]
-    .sort((a, b) => b.times - a.times || b.latest.w.lastAt - a.latest.w.lastAt || a.word.localeCompare(b.word))
-    .map((v) => ({
-      word: v.word,
-      times: v.times,
-      point: v.latest.q.point,
-      causeLabel: causeLabelOf(v.latest.w),
-      dateLabel: dateLabel(v.latest.w.lastAt),
-    }))
+  const words: WordRowVm[] = wordRows(entries)
 
   const empty = entries.length === 0
   return {

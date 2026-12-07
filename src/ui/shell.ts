@@ -5,12 +5,14 @@
 import type {
   AppVm,
   Engine,
+  ExportFileVm,
   PracticeQuestionVm,
   ProfileCardVm,
   QuizQuestionVm,
   QuizResultVm,
   QuizSessionVm,
   RedoRowVm,
+  ReportCauseVm,
   StepVm,
   WordRowVm,
   WrongRowVm,
@@ -386,11 +388,13 @@ function applyVm(vm: AppVm): void {
   renderPractice(vm)
   renderQuiz(vm)
   renderWrongbook(vm)
+  renderReport(vm)
   if (vm.nav === 'pick') showView(VIEW_PICK)
   else if (vm.nav === 'home') showView(VIEW_HOME)
   else if (vm.nav === 'practice') showView(VIEW_PRACTICE)
   else if (vm.nav === 'quiz') showView(VIEW_QUIZ)
   if (vm.notice) toast(vm.notice)
+  if (vm.file) downloadFile(vm.file) // 导出命令的返回：文件立即落地为下载（一次性消费）
 }
 
 /* ---- 测验视图（08 票）：全部从 vm.quiz 渲染；作答期输入值由 vm 恢复 ---- */
@@ -597,6 +601,97 @@ function renderWrongbook(vm: AppVm): void {
   body.innerHTML = `${queueCard}
     <div id="wb-point"${wbMode === 'point' ? '' : ' hidden'}>${pointView}</div>
     <div id="wb-word"${wbMode === 'word' ? '' : ' hidden'}>${wordView}</div>`
+}
+
+/* ---- 学情报告视图（14 票）：五节 + 备份与恢复，全部从 vm.report 渲染，壳不做派生计算 ---- */
+
+/** 错因分布行（三节）：错因名 + 条数 + 占比文案（数值全部出自引擎） */
+function repCauseRowHtml(c: ReportCauseVm): string {
+  return `<div class="rep-row"><span class="et">${esc(c.label)}</span><b>${c.count} 条</b><span class="note">${esc(c.shareLabel)}</span></div>`
+}
+
+function renderReport(vm: AppVm): void {
+  const body = $('rep-body')
+  const r = vm.report
+  if (!r) {
+    body.innerHTML = '<div class="card empty"><p class="sub">先从选择页进入档案，再看这个档案的学情报告。</p></div>'
+    return
+  }
+  const pointsHtml =
+    r.points.length === 0
+      ? `<p class="sub">${esc(r.pointsEmptyNote ?? '')}</p>`
+      : `<div class="rep-rows">${r.points
+          .map(
+            (p) => `<div class="rep-row"><span class="kp tag">${esc(p.point)}</span>
+        <b class="${p.weak ? 'bad' : 'ok'}">${esc(p.accuracyLabel)}</b><span class="note">${esc(p.attemptsLabel)}</span>
+        ${p.weak ? '<span class="tag wtag">薄弱</span>' : ''}</div>`,
+          )
+          .join('')}</div>
+      <p class="note">${esc(r.pointsNote)}</p>`
+  const causesHtml =
+    r.causes.length === 0
+      ? `<p class="sub">${esc(r.causesEmptyNote ?? '')}</p>`
+      : `<div class="rep-rows">${r.causes.map(repCauseRowHtml).join('')}</div><p class="note">${esc(r.causesNote)}</p>`
+  const wordsHtml =
+    r.words.length === 0
+      ? `<p class="sub">${esc(r.wordsEmptyNote ?? '')}</p>`
+      : `<table class="wb-table">
+        <thead><tr><th>单词</th><th>错过</th><th>考点</th><th>最近错因</th><th>最后错于</th></tr></thead>
+        <tbody>${r.words.map(wbWordRowHtml).join('')}</tbody></table>`
+  body.innerHTML = `
+    <div class="card" id="rep-overview">
+      <h3>总体<span class="sub-tag">数字与错题本、练习记录同源</span></h3>
+      ${r.overview.emptyNote ? `<p class="sub">${esc(r.overview.emptyNote)}</p>` : ''}
+      <div class="rep-stats">
+        <div class="rep-stat">${esc(r.overview.practicedLabel)}<span>练习口径 · 做过的不重复计</span></div>
+        <div class="rep-stat">${esc(r.overview.accuracyLabel)}</div>
+        <div class="rep-stat">${esc(r.overview.wrongLabel)}</div>
+        <div class="rep-stat">${esc(r.overview.redoLabel)}</div>
+      </div>
+    </div>
+    <div class="card" id="rep-points">
+      <h3>薄弱考点<span class="sub-tag">正确率升序 · 低于 60% 标薄弱</span></h3>
+      ${pointsHtml}
+    </div>
+    <div class="card" id="rep-causes">
+      <h3>错因分布<span class="sub-tag">近 30 条记错</span></h3>
+      ${causesHtml}
+    </div>
+    <div class="card" id="rep-words">
+      <h3>高频错词<span class="sub-tag">与错题本「按单词」同源 · 取前 10</span></h3>
+      ${wordsHtml}
+    </div>
+    <div class="card" id="rep-redo">
+      <h3>待重做<span class="sub-tag">错题自动进队 · 隔天可重做</span></h3>
+      <p class="rep-line">${esc(r.redo.countLabel)}</p>
+      <p class="sub">${esc(r.redo.note)}</p>
+    </div>
+    <div class="card" id="rep-backup">
+      <h3>备份与恢复<span class="sub-tag">JSON 备份可导入恢复 · 文本报告微信可发</span></h3>
+      <p class="rep-backup${r.backup.stale ? ' stale' : ''}">${esc(r.backup.lastLabel)}</p>
+      <p class="sub">${esc(r.backup.hint)}</p>
+      <div class="next-row">
+        <button type="button" class="btn primary" id="rep-export-json">导出 JSON 备份</button>
+        <button type="button" class="btn" id="rep-export-txt">导出文本报告</button>
+        <label class="btn" for="rep-import-file">导入备份…</label>
+        <input type="file" id="rep-import-file" accept="application/json,.json" hidden />
+      </div>
+    </div>`
+}
+
+/** 出口文件落地为浏览器下载（外部能力归壳；内容、文件名、类型全部来自引擎 vm.file） */
+function downloadFile(file: ExportFileVm): void {
+  const blob = new Blob([file.content], {
+    type: file.kind === 'json' ? 'application/json' : 'text/plain;charset=utf-8',
+  })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = file.filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
 }
 
 /* ---- 顶栏速查表按钮：锁定态（禁用 + 文案）完全由引擎 vm 驱动 ---- */
@@ -862,6 +957,39 @@ export function initShell(engine: Engine): void {
     if (target.closest('.wb-redo')) {
       applyVm(engine.startRedo()) // 重做入口：队列隔天条目成组（不可重做时引擎拒绝并说明）
     }
+  })
+
+  // 学情报告（14 票）：导出按钮转发引擎命令（内容与文件名出自引擎；下载落地是壳的外部能力）
+  $('rep-body').addEventListener('click', (e) => {
+    const target = e.target as Element
+    if (target.closest('#rep-export-json')) {
+      applyVm(engine.exportBackup())
+      return
+    }
+    if (target.closest('#rep-export-txt')) {
+      applyVm(engine.exportReport())
+    }
+  })
+  // 导入备份：选文件 → 读文本 → 引擎文案的确认框 → 确认后才发命令（覆盖当前档案的学习状态）。
+  // change 委托在静态容器上——#rep-import-file 随每次重渲染重建，直接挂监听会随旧 DOM 一起丢失
+  $('rep-body').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement
+    if (input.id !== 'rep-import-file') return
+    const file = input.files?.[0]
+    input.value = '' // 复位选择，允许紧接着重选同一份文件
+    if (!file) return
+    void file.text().then((text) => {
+      const spec = latestVm!.report?.backup.importConfirm
+      if (!spec) return
+      openConfirm({
+        title: spec.title,
+        body: spec.body,
+        ok: spec.ok,
+        onOk: () => {
+          applyVm(engine.importBackup(text))
+        },
+      })
+    })
   })
 
   // 弹层通用关闭机制：点遮罩 / Esc（新弹层注册进 MODAL_IDS 即得两路关闭；

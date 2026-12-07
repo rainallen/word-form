@@ -378,6 +378,82 @@ export interface WrongbookVm {
   emptyHint: string | null
 }
 
+/* ---- 学情报告与数据出口（14 票） ---- */
+
+/** 薄弱考点行（二节）：正确率升序排布，低于 60% 标薄弱 */
+export interface ReportPointVm {
+  point: string
+  /** 做过的题数（练过 ∪ 记错的题，按题去重） */
+  attempts: number
+  /** 按题正确率（0~1；排序用原值，展示走 accuracyLabel） */
+  accuracy: number
+  /** 正确率文案（如 '45%'） */
+  accuracyLabel: string
+  /** 做过题数文案（如 '做过 11 题'） */
+  attemptsLabel: string
+  /** 低于 60% 标薄弱（spec：薄弱考点排序口径） */
+  weak: boolean
+}
+
+/** 错因分布行（三节）：近 30 条记错的错因计数 */
+export interface ReportCauseVm {
+  /** 错因名（四类）或「测验记错」（测验来源无步骤错因） */
+  label: string
+  count: number
+  /** 占比文案（如 '40%'；分母 = 窗口内错因计数总和） */
+  shareLabel: string
+}
+
+/**
+ * 学情报告视图模型（14 票）：五节（总体 / 薄弱考点 / 错因分布 / 高频错词 / 待重做）+ 备份提醒常驻。
+ * 数字与错题本、练习记录同源（同一份 records/recent 派生）；文本报告（exportReport）从本 vm 成文。
+ */
+export interface ReportVm {
+  /** 一、总体（四块计数 + 空态） */
+  overview: {
+    practicedLabel: string
+    accuracyLabel: string
+    wrongLabel: string
+    redoLabel: string
+    /** 还没有作答数据时的空态提示；有数据为 null */
+    emptyNote: string | null
+  }
+  /** 二、薄弱考点（正确率升序） */
+  points: ReportPointVm[]
+  /** 正确率口径说明（教师可核） */
+  pointsNote: string
+  pointsEmptyNote: string | null
+  /** 三、错因分布（近 30 条记错） */
+  causes: ReportCauseVm[]
+  causesNote: string
+  causesEmptyNote: string | null
+  /** 四、高频错词（与错题本「按单词」维度同源，取前 10） */
+  words: WordRowVm[]
+  wordsNote: string
+  wordsEmptyNote: string | null
+  /** 五、待重做 */
+  redo: { countLabel: string; note: string }
+  /** 备份与恢复（常驻报告页：上次备份时间 + 导出入口 + 导入确认文案） */
+  backup: {
+    /** 「上次备份：YYYY-MM-DD HH:mm」或未备份提示（含超 7 天的追补句） */
+    lastLabel: string
+    /** 未备份或距上次超过 7 天 → 提醒色 */
+    stale: boolean
+    /** 备份内容与导入语义说明 */
+    hint: string
+    /** 导入前的确认弹窗文案（确认后才覆盖当前档案的学习状态） */
+    importConfirm: { title: string; body: string; ok: string }
+  }
+}
+
+/** 出口文件（14 票）：仅 exportBackup / exportReport 命令的返回携带；壳立即消费触发下载后即弃 */
+export interface ExportFileVm {
+  kind: 'json' | 'txt'
+  /** 含档案名与日期（如 '备份-小林-2026-12-07.json'） */
+  filename: string
+  content: string
+}
+
 /** 范围树组头视图：组态（全选/半选/全不选）与计数文案由引擎成文 */
 export interface ScopeGroupVm {
   g: string
@@ -429,6 +505,10 @@ export interface AppVm {
   cheatLabel: string
   /** 设置页视图（未进入档案时为 null——设置按档案存） */
   settings: SettingsVm | null
+  /** 学情报告视图（未进入档案时为 null——报告数据按档案隔离） */
+  report: ReportVm | null
+  /** 导出文件（仅导出命令的返回非 null；壳消费触发下载后即弃） */
+  file: ExportFileVm | null
   /** 命令后的导航意图：'pick' 回选择页、'home' 进首页、'practice' 进练习页、'quiz' 进测验页；null = 原地不动 */
   nav: 'pick' | 'home' | 'practice' | 'quiz' | null
   /** 一次性提示（欢迎语 / 操作结果 / 拒绝原因）；null = 无 */
@@ -492,4 +572,11 @@ export interface Engine {
   submitQuiz(): AppVm
   /** 复盘行展开/收起切换（错题默认展开、对题默认收起；按卷内题号寻址，仅交卷后可用） */
   toggleReviewItem(no: number): AppVm
+  /* ---- 出口（14 票：JSON 备份 / 导入恢复 / 文本报告） ---- */
+  /** 一键导出当前档案的 JSON 备份（完整档案状态 + schemaVersion），并刷新「上次备份时间」 */
+  exportBackup(): AppVm
+  /** 导入 JSON 备份恢复到**当前档案**的命名空间（档案名与头像不变，其他档案不受影响） */
+  importBackup(text: string): AppVm
+  /** 导出可读学情报告文本（五节、UTF-8 纯文本、微信可发；文件名含档案名与日期） */
+  exportReport(): AppVm
 }
