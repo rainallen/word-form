@@ -182,19 +182,22 @@ export interface ProfileRecords {
   daily: Record<string, DailyCount>
 }
 
+/** 错因四类运行时清单（WrongCause 的单源伴随：默认零值计数与学情报告的分布统计共用） */
+export const WRONG_CAUSES: readonly WrongCause[] = ['词性判错', '考点判错', '形式错', '拼写错']
+
 const RECORDS_LEAF = 'records'
 
 export function emptyRecords(): ProfileRecords {
   return {
-    causes: { 词性判错: 0, 考点判错: 0, 形式错: 0, 拼写错: 0 },
+    causes: Object.fromEntries(WRONG_CAUSES.map((c) => [c, 0])) as ProfileRecords['causes'],
     wrongbook: [],
     redo: [],
     daily: {},
   }
 }
 
-/** 读入校验：daily 只收 {done, clean} 均为非负整数的日条目（脏键丢弃） */
-function validDaily(raw: unknown): Record<string, DailyCount> {
+/** 读入校验：daily 只收 {done, clean} 均为非负整数的日条目（脏键丢弃；读档与备份解析共用） */
+export function validDaily(raw: unknown): Record<string, DailyCount> {
   if (typeof raw !== 'object' || raw === null) return {}
   const out: Record<string, DailyCount> = {}
   for (const [k, v] of Object.entries(raw)) {

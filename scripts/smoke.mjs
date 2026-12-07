@@ -1,5 +1,5 @@
 /**
- * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；07 票加设置页范围树与档位；08 票加测验闭环；15 票加断网终验）。
+ * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；07 票加设置页范围树与档位；08 票加测验闭环；11 票加错题本机制；13 票加首页摘要与大入口；14 票加报告与数据出口；15 票加断网终验）。
  *
  * 用法：npm run build && npm run test:smoke
  * 前置：本机装有 Edge 或 Chrome（playwright-core 经 channel 驱动系统浏览器，不下载浏览器）。
@@ -11,7 +11,7 @@
  * 设置页断言范围树组态（半选/全选/清空守卫）与档位按钮机制。
  */
 import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
@@ -46,7 +46,24 @@ async function launch() {
 }
 
 const browser = await launch()
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, acceptDownloads: true })
+
+// 14 票导入恢复用的手工备份（范围只留「比较级」——导入后设置页摘要应变为 1 / 27）
+const backupPath = join(tmpdir(), 'word-form-smoke-backup.json')
+await writeFile(
+  backupPath,
+  JSON.stringify({
+    schemaVersion: 1,
+    data: {
+      profile: { name: '小林', sub: '', av: 0 },
+      settings: { scope: ['比较级'], pcount: 10, qcount: 10, recent: 3 },
+      records: { causes: { 词性判错: 0, 考点判错: 0, 形式错: 0, 拼写错: 0 }, wrongbook: [], redo: [] },
+      round: { done: [], bias: [] },
+      recent: { ever: [], groups: [] },
+    },
+  }),
+  'utf8',
+)
 const consoleErrors = []
 page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e}`))
 page.on('console', (m) => {
@@ -324,6 +341,30 @@ try {
   await page.click('#home-go-quiz')
   await check('测验大入口直达开卷（卷面出现）', await page.isVisible('#q-body .quiz-card'))
   await check('直达落在测验视图', await page.isVisible('#view-quiz:not([hidden])'))
+
+  // 8.9 学情报告与数据出口（14 票）：五节卡片、备份提醒常驻、导出刷新提醒、导入恢复机制。
+  // （排在 13 票小节之后：本节的导入会覆盖学习记录——13 票的 badge / 今日摘要断言要先跑）
+  await page.click('[data-view="view-report"]')
+  check('报告页总体卡出现', await page.isVisible('#rep-overview'))
+  check('薄弱考点卡出现', await page.isVisible('#rep-points'))
+  check('错因分布卡出现', await page.isVisible('#rep-causes'))
+  check('高频错词卡出现', await page.isVisible('#rep-words'))
+  check('待重做卡出现', await page.isVisible('#rep-redo'))
+  check('备份提醒常驻（未备份文案）', await page.isVisible('#rep-backup:has-text("还没备份过")'))
+  await page.click('#rep-export-json')
+  check('导出 JSON 备份后提醒更新为时间', await page.isVisible('#rep-backup:has-text("上次备份")'))
+  check('导出成功提示出现', await page.isVisible('#toast:has-text("JSON 备份")'))
+  await page.click('#rep-export-txt')
+  check('文本报告导出提示出现', await page.isVisible('#toast:has-text("文本报告")'))
+  // 导入恢复：选文件 → 引擎文案的确认框 → 确认后范围恢复为备份里的 1 个考点
+  await page.setInputFiles('#rep-import-file', backupPath)
+  // 文件读取是异步的（file.text()）：等确认框出现而不是立即断言
+  await page.waitForSelector('#confirm-modal #cf-title:has-text("导入备份")', { state: 'visible', timeout: 3000 })
+  check('导入前确认框出现', await page.isVisible('#confirm-modal'))
+  await page.click('#cf-ok')
+  check('导入成功提示出现', await page.isVisible('#toast:has-text("已导入恢复")'))
+  await page.click('[data-view="view-settings"]')
+  check('导入恢复的范围生效', await page.isVisible('#scope-summary:has-text("1 / 27 个考点")'))
 
   // 9. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })

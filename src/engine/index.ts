@@ -1,4 +1,13 @@
-import type { AppVm, Engine, EngineDeps, EngineState, ProfileInput, ProfileRecord } from './types'
+import type {
+  AppVm,
+  Engine,
+  EngineDeps,
+  EngineState,
+  ExportFileVm,
+  ProfileInput,
+  ProfileRecord,
+  ReportVm,
+} from './types'
 import { SEED_BANK } from '../data'
 import type { QuestionRecord } from '../data/types'
 import { validateBank } from './validate'
@@ -13,7 +22,6 @@ import {
   saveProfileRecord,
   type ProfileIndex,
 } from './profiles'
-import { PROFILES_KEY, legacyKeys } from './persistence'
 import {
   applyPatch,
   allLeaves,
@@ -35,12 +43,24 @@ import {
   saveRecords,
   sessionVm,
   type PracticeSession,
+  type ProfileRecords,
   type QuestionProgress,
 } from './practice'
 import { drawRound, loadRound, markDone, saveRound } from './round'
 import { commitGroup, loadRecent, markEver, saveRecent } from './recent'
 import { assembleQuiz, commitQuizWrongs, gradeQuiz, isAnswered, quizVm, type QuizSession, type QuizWrong } from './quiz'
 import { isRedoEligible, pickRedoServing, wrongbookVm } from './wrongbook'
+import { PROFILES_KEY, SCHEMA_VERSION, legacyKeys } from './persistence'
+import {
+  applyBackup,
+  buildBackup,
+  exportFilename,
+  loadBackupMeta,
+  parseBackup,
+  reportText,
+  reportVm,
+  saveBackupMeta,
+} from './report'
 import { homeVm } from './home'
 
 export type {
@@ -92,7 +112,12 @@ export type {
   WrongRowVm,
   WrongbookGroupVm,
   WrongbookVm,
+  ReportVm,
+  ReportPointVm,
+  ReportCauseVm,
+  ExportFileVm,
 } from './types'
+export type { BackupData } from './report'
 export { formatDuration } from './quiz'
 export {
   PRACTICE_COUNT_OPTIONS,
@@ -172,7 +197,25 @@ export function createEngine(deps: EngineDeps): Engine {
     return { id: p.id, name: p.name, sub: p.sub.trim() || '学生', av: p.av }
   }
 
-  function buildVm(opts: { ok: boolean; nav?: AppVm['nav']; notice?: string }): AppVm {
+  /** 报告视图（与 buildVm 同源读取：records / 当前时间由调用方递入（13 票起档案级数据只读一次），recent / 备份提醒在此补读） */
+  function reportOf(record: ProfileRecord, records: ProfileRecords, now: number): ReportVm {
+    return reportVm({
+      records,
+      bank: bank.questions,
+      recent: loadRecent(storage, record.id),
+      backupMeta: loadBackupMeta(storage, record.id),
+      now,
+      name: record.name,
+    })
+  }
+
+  function buildVm(opts: {
+    ok: boolean
+    nav?: AppVm['nav']
+    notice?: string
+    /** 出口文件（仅导出命令携带；壳消费触发下载后即弃） */
+    file?: ExportFileVm
+  }): AppVm {
     const currentRecord = state.currentProfileId ? byId(state.currentProfileId) : undefined
     const answering = session?.prog != null && !session.prog.resolved
     const quizActive = quiz !== null && quiz.submittedAt === null // 测验进行中：速查表锁定（q6）
@@ -208,6 +251,8 @@ export function createEngine(deps: EngineDeps): Engine {
       cheatLocked: quizActive,
       cheatLabel: quizActive ? '速查表（测验中锁定）' : '速查表',
       settings: settings ? settingsVm(settings, bank.scope) : null,
+      report: records && currentRecord ? reportOf(currentRecord, records, now) : null,
+      file: opts.file ?? null,
       nav: opts.nav ?? null,
       notice: opts.notice ?? null,
     }
@@ -626,6 +671,56 @@ export function createEngine(deps: EngineDeps): Engine {
       const it = paper.items[no - 1]!
       it.open = !it.open
       return buildVm({ ok: true })
+    },
+
+    /* ---- 出口（14 票） ---- */
+
+    exportBackup() {
+      ensureBoot()
+      if (!state.currentProfileId) return reject('先在选择页进入你的档案，再导出备份')
+      const record = byId(state.currentProfileId)!
+      const data = buildBackup(storage, record.id, bank.scope, {
+        name: record.name,
+        sub: record.sub,
+        av: record.av,
+      })
+      const now = deps.clock.now()
+      saveBackupMeta(storage, record.id, { lastAt: now }) // 「上次备份时间」随每次导出更新（常驻报告页）
+      const filename = exportFilename('备份', record.name, now, 'json')
+      return buildVm({
+        ok: true,
+        notice: `已导出 JSON 备份「${filename}」——请妥善保存；清缓存 / 换浏览器后在报告页「导入备份」即可恢复`,
+        file: { kind: 'json', filename, content: JSON.stringify({ schemaVersion: SCHEMA_VERSION, data }, null, 2) },
+      })
+    },
+
+    importBackup(text) {
+      ensureBoot()
+      if (!state.currentProfileId) return reject('先在选择页进入你的档案，再导入恢复')
+      const parsed = parseBackup(text)
+      if (typeof parsed === 'string') return reject(parsed) // 读不出：状态不变，notice 说明原因
+      applyBackup(storage, state.currentProfileId, parsed) // 只写当前档案命名空间的学习四文档
+      session = null // 整档恢复：进行中的练习 / 测验会话作废，从恢复后的状态重新开始
+      quiz = null
+      return buildVm({
+        ok: true,
+        notice: '已导入恢复：设置、范围、错题本、待重做队列、本轮标记与统计都回到了备份时的样子',
+      })
+    },
+
+    exportReport() {
+      ensureBoot()
+      if (!state.currentProfileId) return reject('先在选择页进入你的档案，再导出报告')
+      const record = byId(state.currentProfileId)!
+      const now = deps.clock.now()
+      const filename = exportFilename('学情报告', record.name, now, 'txt')
+      // 文本报告与报告页同源：同一份 reportVm 成文（数字绝不二算）
+      const content = reportText(reportOf(record, loadRecords(storage, record.id), now), record.name, now)
+      return buildVm({
+        ok: true,
+        notice: `已导出文本报告「${filename}」——UTF-8 纯文本，可直接微信发给老师`,
+        file: { kind: 'txt', filename, content },
+      })
     },
   }
 }
