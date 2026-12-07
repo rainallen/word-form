@@ -1,5 +1,5 @@
 /**
- * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；07 票加设置页范围树与档位；08 票加测验闭环；11 票加错题本机制；13 票加首页摘要与大入口；14 票加报告与数据出口；15 票加断网终验）。
+ * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；07 票加设置页范围树与档位；08 票加测验闭环；11 票加错题本机制；13 票加首页摘要与大入口；14 票加报告与数据出口；15 票加方法页、首访引导、全流程含拦截与断网终验）。
  *
  * 用法：npm run build && npm run test:smoke
  * 前置：本机装有 Edge 或 Chrome（playwright-core 经 channel 驱动系统浏览器，不下载浏览器）。
@@ -9,12 +9,17 @@
  * 建档后编辑器关闭、取消/Esc 关闭、进入档案显示欢迎语、chip 回选择页、重载仍从选择页开始；
  * 练习闭环靠「点到对为止」驱动（不预知题目——正确项的判定在引擎，壳不泄底）；
  * 设置页断言范围树组态（半选/全选/清空守卫）与档位按钮机制。
+ * 全流程含拦截：第 1 步先点「数词」（题库最稀有的词性，4/50）再逐个点到推进——
+ * 首点即正确的概率 8%，连败四题 < 0.005%，未拦到就答下一题再试（最多四题）。
+ * 断网终验（15 票）：file:// 直开 dist 单文件产物走核心全流程，全程追踪请求——
+ * 不得出现任何非 file: 请求（等价于「断网双击走通全流程」的可自动判定）。
  */
 import { createServer } from 'node:http'
 import { readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 
 const DIST = resolve(process.cwd(), 'dist/index.html')
@@ -86,6 +91,49 @@ async function check(label, cond) {
   }
 }
 
+/**
+ * 拦截卡出现时核验其内部结构（06 票机制：成分着色句 + 查全表入口）。
+ * 必须在拦到的**当下**核验——下一题整卡重画，DOM 里就没有这张拦截卡了。
+ * 每段（HTTP / 断网）只报一次（seen.icptChecked）；返回本次是否见到拦截卡。
+ */
+async function noteIntercept(target, seen) {
+  const hit = await target.isVisible('#p-body .icpt')
+  if (hit && !seen.icptChecked) {
+    seen.icptChecked = true
+    await check(
+      '拦截卡带成分着色句与查全表入口',
+      (await target.locator('#p-body .icpt .sentence.parts .pc').count()) > 0 &&
+        (await target.locator('#p-body .icpt [data-cheat]').count()) > 0,
+    )
+  }
+  return hit
+}
+
+/**
+ * 完整答完当前练习题（不预知题目：点到对为止 → 判错 → 直接看解析），返回是否见过拦截卡。
+ * 第 1 步先点「数词」——题库最稀有的词性（4/50），首点即拦截概率 ~92%；
+ * 未拦到（该题恰好考数词）就逐个点到推进，由调用方决定是否答下一题再试。
+ */
+async function completePracticeQuestion(target, seen) {
+  let saw = false
+  // 第 1 步：数词先行 + 逐个点到推进（错选出拦截卡并禁用该 chip）
+  await target.locator('#p-body .chip[data-pos]:not([disabled])').last().click()
+  if (await noteIntercept(target, seen)) saw = true
+  for (let i = 0; i < 6 && !(await target.isVisible('#p-body .optlist')); i++) {
+    await target.locator('#p-body .chip[data-pos]:not([disabled])').first().click()
+    if (await noteIntercept(target, seen)) saw = true
+  }
+  // 第 2 步：点考点选项直到填空出现
+  for (let i = 0; i < 4 && !(await target.isVisible('#p-fill')); i++) {
+    await target.locator('#p-body .opt[data-point]:not([disabled])').first().click()
+  }
+  // 第 3 步：判错（zzz 必错）→ 直接看解析（本题 resolved）
+  await target.fill('#p-fill', 'zzz')
+  await target.click('#p-submit')
+  await target.click('#p-reveal')
+  return saw
+}
+
 try {
   await page.goto(BASE, { waitUntil: 'load' })
 
@@ -110,6 +158,12 @@ try {
   await check('创建后编辑器关闭', !(await page.isVisible('#profile-modal')))
   await check('档案卡片出现', await page.isVisible('.profile-card:has-text("小林")'))
   await check('创建成功 toast', await page.isVisible('#toast:has-text("已创建档案")'))
+
+  // 3.5 首访引导（15 票）：创建第一个档案后出现一次；跳过后关闭
+  await check('首访创建第一个档案后出现方法页引导', await page.isVisible('#onboard-modal'))
+  await check('引导弹窗带方法页说明文案', await page.isVisible('#ob-body:has-text("步骤链")'))
+  await page.click('#ob-skip')
+  await check('跳过后引导弹窗关闭', !(await page.isVisible('#onboard-modal')))
 
   // 4. 重开编辑器 → 取消 / Esc 都能关闭
   await page.click('#pick-new')
@@ -176,21 +230,16 @@ try {
   await check('作答期 Esc 关闭浮层', !(await page.isVisible('#cheat-modal')))
 
   // 第 1 步：点词性 chip 直到推进（错选出拦截卡并禁用该 chip；对选收敛进第 2 步）
+  const seenHttp = { icptChecked: false }
   let sawIntercept = false
+  await page.locator('#p-body .chip[data-pos]:not([disabled])').last().click() // 数词先行（最稀有词性）
+  if (await noteIntercept(page, seenHttp)) sawIntercept = true
   for (let i = 0; i < 6 && !(await page.isVisible('#p-body .optlist')); i++) {
     await page.locator('#p-body .chip[data-pos]:not([disabled])').first().click()
-    if (await page.isVisible('#p-body .icpt')) sawIntercept = true
+    if (await noteIntercept(page, seenHttp)) sawIntercept = true
   }
   await check('第 1 步过后第 2 步考点选项出现', await page.isVisible('#p-body .optlist'))
   await check('已完成第 1 步收敛为一行小结', await page.isVisible('#p-body .step-line'))
-  // 拦截卡（06 票）：成分着色 + 查全表入口（首 chip 恰为正确项时本轮无拦截，跳过不断言）
-  if (sawIntercept) {
-    await check(
-      '拦截卡带成分着色句与查全表入口',
-      (await page.locator('#p-body .icpt .sentence.parts .pc').count()) > 0 &&
-        (await page.locator('#p-body .icpt [data-cheat]').count()) > 0,
-    )
-  }
 
   // 第 2 步：点考点选项直到填空出现
   for (let i = 0; i < 4 && !(await page.isVisible('#p-fill')); i++) {
@@ -221,6 +270,15 @@ try {
   await check('Esc 关闭浮层回到解析', !(await page.isVisible('#cheat-modal')))
   await page.click('#p-next')
   await check('推进到下一题', await page.isVisible('#p-body .q-meta:has-text("第 2 题")'))
+
+  // 7.9 全流程要「答一题含拦截」：首题没拦到（首点恰为正确词性）就答下一题再试（最多四题）
+  let practiceDone = 1 // 今日练动态计数：第 7 段已答完 1 题，重试每答一题 +1（8.8 首页断言按此核对）
+  for (let extra = 0; extra < 3 && !sawIntercept; extra++) {
+    sawIntercept = (await completePracticeQuestion(page, seenHttp)) || sawIntercept
+    practiceDone += 1
+    if (!sawIntercept && extra < 2) await page.click('#p-next')
+  }
+  await check('完整答完练习题且见过拦截卡（词性拦截）', sawIntercept)
 
   // 8. 设置页机制（07 票）：范围树默认全部、组头半选、清空守卫提示、档位按钮
   await page.click('[data-view="view-settings"]')
@@ -329,9 +387,10 @@ try {
   await page.click('[data-view="view-home"]')
   await check('回首页摘要出今日两块', (await page.locator('#home-tiles .tile .t-label:has-text("今日练")').count()) === 1)
   await check('空态行隐去', !(await page.isVisible('#home-today-empty')))
+  // 今日练按 7.9 的实际答题数动态核对（拦截重试会多答练习题，不能写死 1 题）
   await check(
-    '今日练 = 练习 1 题 + 测验整卷（练习后回首页即刷新）',
-    await page.isVisible(`#home-tiles .tile:has-text("今日练") .t-val:has-text("${1 + quizN}")`),
+    '今日练 = 练习全部答完 + 测验整卷（练习后回首页即刷新）',
+    await page.isVisible(`#home-tiles .tile:has-text("今日练") .t-val:has-text("${practiceDone + quizN}")`),
   )
   await check('错题本小入口 badge 出现', await page.isVisible('#home-wb-badge'))
   await page.click('#home-go-practice')
@@ -366,12 +425,101 @@ try {
   await page.click('[data-view="view-settings"]')
   check('导入恢复的范围生效', await page.isVisible('#scope-summary:has-text("1 / 27 个考点")'))
 
+  // 8.10 方法页（15 票）：三要素齐；速查表与浮层同源同渲染（同一数据、同一渲染函数）。
+  // （排在 8.9 之后：方法页无档案数据依赖，与导入恢复互不影响）
+  await page.click('[data-view="view-method"]')
+  await check('方法页总纲三卡出现（判词性/定考点/套规则）', (await page.locator('#view-method .step3').count()) === 3)
+  const methodCards = await page.locator('#method-cheat .cheat-card').count()
+  await check('方法页速查表渲染全部词性分组（9 组）', methodCards === 9)
+  await check(
+    '方法页图解例题带成分着色句与图例（拦截卡同形态）',
+    (await page.isVisible('#method-example .sentence.parts')) && (await page.isVisible('#method-example .pc-legend')),
+  )
+  await check('例题空格展示正确形式（讲解形态）', await page.isVisible('#method-example .pc-blank b:has-text("beautiful")'))
+  await check('例题三步走查齐（判词性/定考点/定形式）', (await page.locator('#method-example .demo-steps li').count()) === 3)
+  await check('例题注明拦截卡就是这张图的形态', await page.isVisible('#method-example .note:has-text("拦截卡")'))
+  await page.click('#btn-cheat-method')
+  await check('方法页按钮打开同一速查浮层', await page.isVisible('#cheat-modal .cheat-g'))
+  await check(
+    '浮层与方法页速查表同源同渲染（分组卡数一致）',
+    (await page.locator('#cheat-modal .cheat-card').count()) === methodCards,
+  )
+  await page.keyboard.press('Escape')
+  await check('Esc 关闭浮层回到方法页', !(await page.isVisible('#cheat-modal')))
+
   // 9. 重载：仍从选择页开始（不自动进入上次档案），档案数据仍在；练习会话随刷新作废
   await page.reload({ waitUntil: 'load' })
   await check('重载仍从选择页开始', await page.isVisible('#view-pick'))
   await check('重载后档案仍在', await page.isVisible('.profile-card:has-text("小林")'))
 
-  await check('无 console/page 错误', consoleErrors.length === 0)
+  // 9.5 第二个档案不再出现首访引导（重载后新建 = 老档案语义；之前那次提示已落档）
+  await page.click('#pick-new')
+  await page.fill('#pm-name', '小红')
+  await page.click('#pm-ok')
+  await page.waitForTimeout(200)
+  await check('第二个档案创建后不再出现方法页引导', !(await page.isVisible('#onboard-modal')))
+  await check('第二个档案卡片出现', await page.isVisible('.profile-card:has-text("小红")'))
+
+  await check('HTTP 段无 console/page 错误', consoleErrors.length === 0)
+
+  // 10. 断网双击终验（15 票）：file:// 直开 dist 单文件产物（等价于断网双击），
+  //     走核心全流程（选档案 → 完整答完一道练习题 → 交一张小卷出复盘）；
+  //     全程追踪请求——任何非 file: 请求都算失败（产物必须零外部依赖）。
+  const externalRefs = html.match(/(?:src|href)="https?:\/\/[^"]+"/g) ?? []
+  await check('单文件产物无外部 src/href 引用（静态扫描）', externalRefs.length === 0)
+
+  const offlineReqs = []
+  const off = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  off.on('request', (r) => offlineReqs.push(r.url()))
+  off.on('pageerror', (e) => consoleErrors.push(`[offline] pageerror: ${e}`))
+  off.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(`[offline] console: ${m.text()}`)
+  })
+  try {
+    await off.goto(pathToFileURL(DIST).href, { waitUntil: 'load' })
+    await check('断网双击：加载即档案选择页', await off.isVisible('#view-pick'))
+
+    // 建档 → 首访引导 → 看方法页（顺带覆盖断网路径上的三要素）→ 回选择页进入档案
+    await off.click('#pick-new')
+    await off.fill('#pm-name', '离线')
+    await off.click('#pm-ok')
+    await off.waitForTimeout(200)
+    await check('断网：首访引导出现', await off.isVisible('#onboard-modal'))
+    await off.click('#ob-view')
+    await check('断网：看方法页——引导按钮导航到方法页', await off.isVisible('#view-method'))
+    await check('断网：方法页三要素齐', (await off.locator('#view-method .step3').count()) === 3 && (await off.locator('#method-cheat .cheat-card').count()) === 9)
+    await off.click('#chip')
+    await off.click('.profile-card')
+    await off.waitForTimeout(200)
+    await check('断网：进入档案到首页', await off.isVisible('#view-home'))
+
+    // 完整答完一道练习题（点到对为止 → 判错 → 看解析；机制同第 7 段）
+    await off.click('[data-view="view-practice"]')
+    await off.click('#p-start')
+    await check('断网：题卡出现（三步引导）', await off.isVisible('#p-body .q-card'))
+    await completePracticeQuestion(off, { icptChecked: false })
+    await check('断网：完整答完一道练习题（出解析）', await off.isVisible('#p-body .tag.kp'))
+
+    // 交一张小卷：全答 → 交卷出分 → 复盘行
+    await off.click('[data-view="view-quiz"]')
+    await off.click('#q-start')
+    const offFills = off.locator('.fill-inline')
+    const offN = await offFills.count()
+    for (let i = 0; i < offN; i++) await offFills.nth(i).fill('zzz')
+    await off.click('#q-submit')
+    await check('断网：交卷出复盘（行数齐卷面）', (await off.locator('#q-body .rrow').count()) === offN)
+
+    // 本地持久化在 file:// 下可用：重载后档案仍在（数据没丢）
+    await off.reload({ waitUntil: 'load' })
+    await check('断网：重载后档案仍在（file:// localStorage 可用）', await off.isVisible('.profile-card:has-text("离线")'))
+  } finally {
+    await off.close()
+  }
+  await check('断网全程零外部请求（全部 file:）', offlineReqs.every((u) => u.startsWith('file:')))
+  if (offlineReqs.some((u) => !u.startsWith('file:'))) {
+    console.error('[smoke] 外部请求明细:', offlineReqs.filter((u) => !u.startsWith('file:')))
+  }
+  await check('断网段无 console/page 错误', consoleErrors.length === 0)
 } catch (e) {
   failures.push(`异常中断: ${e}`)
 } finally {

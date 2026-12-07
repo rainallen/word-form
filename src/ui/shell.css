@@ -599,3 +599,27 @@ button.rrow:hover { background: var(--bg); }
   background: var(--good-soft); color: var(--good);
 }
 .rep-backup.stale { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line); }
+
+/* ---- 方法页（15 票）：头部横排、总纲三卡、例题三步走查 ---- */
+#view-method .view-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.steps3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.step3 { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: var(--bg); }
+.step3 .n {
+  display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: #fff;
+  align-items: center; justify-content: center; font-size: 12px; font-weight: 700; margin-bottom: 8px;
+}
+.step3 b { display: block; font-size: 14px; margin-bottom: 4px; }
+.step3 p { font-size: 12.5px; color: var(--ink2); line-height: 1.7; margin: 0; }
+.ex-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+#method-example .sentence.parts { font-size: 17px; }
+.demo-steps {
+  list-style: none; margin: 12px 0 0; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); padding: 2px 14px; font-size: 13px;
+}
+.demo-steps li { padding: 8px 0 8px 76px; position: relative; border-bottom: 1px dashed var(--line); line-height: 1.7; color: var(--ink); }
+.demo-steps li:last-child { border-bottom: none; }
+.demo-steps li::before {
+  content: attr(data-n); position: absolute; left: 0; top: 9px; font-size: 11.5px; font-weight: 700;
+  color: var(--brand-deep); background: var(--brand-soft); border-radius: 5px; padding: 1px 7px; white-space: nowrap;
+}
+.method-foot { margin: 4px 2px 0; }

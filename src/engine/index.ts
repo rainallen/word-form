@@ -22,6 +22,7 @@ import {
   saveProfileRecord,
   type ProfileIndex,
 } from './profiles'
+import { ONBOARDING_PROMPT, loadOnboarded, saveOnboarded } from './onboard'
 import {
   applyPatch,
   allLeaves,
@@ -71,6 +72,7 @@ export type {
   Clock,
   Rng,
   AppVm,
+  OnboardingVm,
   ProfileCardVm,
   ProfileInput,
   ProfileRecord,
@@ -215,6 +217,8 @@ export function createEngine(deps: EngineDeps): Engine {
     notice?: string
     /** 出口文件（仅导出命令携带；壳消费触发下载后即弃） */
     file?: ExportFileVm
+    /** 首访引导（仅创建第一个档案的成功响应携带；出现即已落档） */
+    onboarding?: AppVm['onboarding']
   }): AppVm {
     const currentRecord = state.currentProfileId ? byId(state.currentProfileId) : undefined
     const answering = session?.prog != null && !session.prog.resolved
@@ -253,6 +257,7 @@ export function createEngine(deps: EngineDeps): Engine {
       settings: settings ? settingsVm(settings, bank.scope) : null,
       report: records && currentRecord ? reportOf(currentRecord, records, now) : null,
       file: opts.file ?? null,
+      onboarding: opts.onboarding ?? null,
       nav: opts.nav ?? null,
       notice: opts.notice ?? null,
     }
@@ -359,12 +364,17 @@ export function createEngine(deps: EngineDeps): Engine {
       ensureBoot()
       const valid = validateInput(input)
       if (typeof valid === 'string') return reject(valid)
+      // 首访引导（15 票）：只在「0 → 1 个档案」且从未提示过时触发；
+      // 提示与落档同一命令——vm 发出的瞬间 wt.onboard 已写好，任何收尾方式都不会再弹
+      const firstEver = state.profiles.length === 0 && !loadOnboarded(storage)
+      if (firstEver) saveOnboarded(storage)
       const index = loadIndex(storage) ?? fallbackIndex(storage)
       const { id, index: next } = allocateProfileId(index)
       commitProfile(next, { id, name: valid.name, sub: '', av: valid.av })
       return buildVm({
         ok: true,
         notice: `已创建档案【${valid.name}】——回到选择页（或设置页）点击即可进入`,
+        onboarding: firstEver ? ONBOARDING_PROMPT : undefined,
       })
     },
 

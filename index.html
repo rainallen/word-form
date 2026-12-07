@@ -129,11 +129,32 @@
         <div id="rep-body"></div>
       </section>
 
+      <!-- 方法页（15 票）：步骤链总纲 + 成分图解完整例题 + 完整速查表（与浮层同源同渲染，CHEAT 单一数据源） -->
       <section class="view" id="view-method" hidden>
         <div class="view-head">
-          <h2>方法</h2>
-          <p class="sub">步骤链总纲与完整速查表（骨架占位，05 票落地）。</p>
+          <div>
+            <h2>方法<span class="sub-tag">总纲 · 成分图解完整例题 · 线索速查表</span></h2>
+            <p class="sub">把「判词性 → 定考点 → 填形式」讲成一套方法；顶栏「速查表」打开的就是下面这份内容——答题期间只显示全表，相关条目要等做完该题才在解析里高亮。</p>
+          </div>
+          <button class="btn mini" id="btn-cheat-method">打开速查表悬浮层（做题时所见）</button>
         </div>
+        <div class="card">
+          <h3>步骤链总纲</h3>
+          <div class="steps3">
+            <div class="step3"><span class="n">1</span><b>判词性</b><p>看空格在句中缺什么成分、修饰谁：主语 / 宾语位置 → 名词或代词；实义动词前后修饰 → 副词；系动词后表语 → 形容词。先定词性，再谈变形。</p></div>
+            <div class="step3"><span class="n">2</span><b>定考点</b><p>用关键词线索锁定考点：than → 比较级；one of → 复数；情态动词 → 原形；enjoy → doing。线索表见下方速查表。</p></div>
+            <div class="step3"><span class="n">3</span><b>套规则得形式</b><p>按考点的变形规则写出形式，并检查拼写规则：变 y 为 i、双写尾字母、去 e 加后缀、不规则变化表。</p></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>成分图解 · 完整走一遍（例题）<span class="sub-tag">着色标注 + 空格位置标注 + 一句判定依据</span></h3>
+          <div id="method-example"></div>
+        </div>
+        <div class="card">
+          <h3>线索速查表<span class="sub-tag">按词性分组 · 判完词性后来这里找考点 · 与顶栏浮层同一份</span></h3>
+          <div class="cheat-grid" id="method-cheat"></div>
+        </div>
+        <p class="note method-foot">第一次用建议先看一遍本页（创建第一个档案时会提示一次，可跳过）；之后随时从顶栏进「方法」回炉。练习里词性选错时的拦截卡，用的就是例题这种成分着色图。</p>
       </section>
 
       <section class="view" id="view-settings" hidden>
@@ -224,6 +245,19 @@
         <div class="cf-row">
           <button class="btn" id="pm-cancel">取消</button>
           <button class="btn primary" id="pm-ok">创建</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 首访引导（15 票）：创建本浏览器第一个档案后出现一次；文案来自引擎 vm.onboarding，
+         出现的同时引擎已落档——看方法页 / 跳过（含 Esc）后不再出现，两键都是纯导航 -->
+    <div class="modal-backdrop" id="onboard-modal" hidden>
+      <div class="modal confirm" role="dialog" aria-modal="true">
+        <b id="ob-title"></b>
+        <p id="ob-body"></p>
+        <div class="cf-row">
+          <button class="btn" id="ob-skip"></button>
+          <button class="btn primary" id="ob-view"></button>
         </div>
       </div>
     </div>

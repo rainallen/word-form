@@ -7,6 +7,7 @@ import type {
   Engine,
   ExportFileVm,
   HomeTileVm,
+  OnboardingVm,
   PracticeQuestionVm,
   ProfileCardVm,
   QuizQuestionVm,
@@ -40,6 +41,7 @@ import {
   diagramHtml,
   esc,
   givenHtml,
+  methodExampleHtml,
   partsLegendHtml,
   partsSentenceHtml,
   reviewDetailHtml,
@@ -433,6 +435,7 @@ function applyVm(vm: AppVm): void {
   renderQuiz(vm)
   renderWrongbook(vm)
   renderReport(vm)
+  if (vm.onboarding) showOnboarding(vm.onboarding) // 首访引导：只在创建第一个档案的响应携带
   if (vm.nav === 'pick') showView(VIEW_PICK)
   else if (vm.nav === 'home') showView(VIEW_HOME)
   else if (vm.nav === 'practice') showView(VIEW_PRACTICE)
@@ -736,6 +739,15 @@ function downloadFile(file: ExportFileVm): void {
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
+}
+
+/* ---- 首访引导（15 票）：文案全来自引擎 vm.onboarding；出现即已落档，两键都是纯导航收尾 ---- */
+function showOnboarding(o: OnboardingVm): void {
+  $('ob-title').textContent = o.title
+  $('ob-body').textContent = o.body
+  $('ob-view').textContent = o.viewLabel
+  $('ob-skip').textContent = o.skipLabel
+  $('onboard-modal').hidden = false
 }
 
 /* ---- 顶栏速查表按钮：锁定态（禁用 + 文案）完全由引擎 vm 驱动 ---- */
@@ -1042,7 +1054,7 @@ export function initShell(engine: Engine): void {
 
   // 弹层通用关闭机制：点遮罩 / Esc（新弹层注册进 MODAL_IDS 即得两路关闭；
   // 各弹层自己的 × / 取消 / 确定按钮在下方各自接）
-  const MODAL_IDS = ['confirm-modal', 'profile-modal', 'cheat-modal']
+  const MODAL_IDS = ['confirm-modal', 'profile-modal', 'cheat-modal', 'onboard-modal']
   for (const id of MODAL_IDS) {
     const backdrop = $(id)
     backdrop.addEventListener('click', (e) => {
@@ -1076,6 +1088,21 @@ export function initShell(engine: Engine): void {
   $('cheat-close').addEventListener('click', () => {
     $('cheat-modal').hidden = true
   })
+
+  // 首访引导两键：看方法页 = 纯导航（引擎已在创建命令里落档，跳过不需要命令）
+  $('ob-view').addEventListener('click', () => {
+    $('onboard-modal').hidden = true
+    showView('view-method')
+  })
+  $('ob-skip').addEventListener('click', () => {
+    $('onboard-modal').hidden = true
+  })
+
+  // 方法页（15 票）：速查表与浮层同源同渲染（同一函数、CHEAT 单一数据源）；
+  // 例题与练习拦截卡走同一条 parts 渲染路径；内容与档案/会话状态无关，初始化画一次
+  $('method-cheat').innerHTML = cheatFullHtml(CHEAT)
+  $('method-example').innerHTML = methodExampleHtml()
+  $('btn-cheat-method').addEventListener('click', openCheat)
 
   // 应用每次加载都从档案选择页开始（spec：不自动进入上次档案）
   applyVm(engine.openApp())
