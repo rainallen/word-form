@@ -650,15 +650,15 @@ function renderReport(vm: AppVm): void {
       </div>
     </div>
     <div class="card" id="rep-points">
-      <h3>薄弱考点<span class="sub-tag">正确率升序 · 低于 60% 标薄弱</span></h3>
+      <h3>薄弱考点<span class="sub-tag">正确率从低到高</span></h3>
       ${pointsHtml}
     </div>
     <div class="card" id="rep-causes">
-      <h3>错因分布<span class="sub-tag">近 30 条记错</span></h3>
+      <h3>错因分布<span class="sub-tag">按最近一次记错统计</span></h3>
       ${causesHtml}
     </div>
     <div class="card" id="rep-words">
-      <h3>高频错词<span class="sub-tag">与错题本「按单词」同源 · 取前 10</span></h3>
+      <h3>高频错词<span class="sub-tag">与错题本「按单词」同源</span></h3>
       ${wordsHtml}
     </div>
     <div class="card" id="rep-redo">

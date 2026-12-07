@@ -111,7 +111,6 @@ export type {
   ExportFileVm,
 } from './types'
 export type { BackupData } from './report'
-export { CAUSES_WINDOW } from './report'
 export { formatDuration } from './quiz'
 export {
   PRACTICE_COUNT_OPTIONS,

@@ -9,7 +9,7 @@ import type { QuestionRecord, ScopeGroup } from '../data/types'
 import { profileKey, readDoc, writeDoc, SCHEMA_VERSION } from './persistence'
 import type { StorageAdapter } from './types'
 import type { ProfileRecords, WrongRecord } from './practice'
-import { loadRecords, saveRecords } from './practice'
+import { WRONG_CAUSES, loadRecords, saveRecords } from './practice'
 import { loadRound, saveRound, type RoundState } from './round'
 import { loadRecent, saveRecent, type RecentState } from './recent'
 import {
@@ -21,7 +21,7 @@ import {
   RECENT_MIN,
   type Settings,
 } from './settings'
-import { wordRows } from './wrongbook'
+import { QUIZ_WRONG_LABEL, dayGap, wordRows } from './wrongbook'
 import type { ReportCauseVm, ReportPointVm, ReportVm, WrongCause } from './types'
 
 /** 薄弱线：按题正确率低于 60% 标薄弱（spec：薄弱考点排序口径） */
@@ -91,8 +91,6 @@ export function applyBackup(storage: StorageAdapter, profileId: string, data: Ba
 
 /* ---- 备份解析（严格形状校验；读不出 → 拒绝文案，状态不动） ---- */
 
-const CAUSE_KEYS: readonly WrongCause[] = ['词性判错', '考点判错', '形式错', '拼写错']
-
 const isObj = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x)
 const isStr = (x: unknown): x is string => typeof x === 'string'
@@ -108,7 +106,7 @@ function isWrongRecord(x: unknown): x is WrongRecord {
     x.times >= 1 &&
     isNum(x.lastAt) &&
     Array.isArray(x.causes) &&
-    x.causes.every((c) => CAUSE_KEYS.includes(c as WrongCause)) &&
+    x.causes.every((c) => WRONG_CAUSES.includes(c as WrongCause)) &&
     isStr(x.lastWrong)
   )
 }
@@ -147,10 +145,7 @@ export function parseBackup(text: string): BackupData | string {
     return `${bad}待重做队列段缺失或形状不对`
   }
   const causes = d.records.causes
-  if (
-    !isObj(causes) ||
-    !CAUSE_KEYS.every((k) => isInt(causes[k]) && (causes[k] as number) >= 0)
-  ) {
+  if (!isObj(causes) || !WRONG_CAUSES.every((k) => isInt(causes[k]) && (causes[k] as number) >= 0)) {
     return `${bad}错因统计段缺失或形状不对`
   }
   if (!isObj(d.round) || !isStrArr(d.round.done) || !isStrArr(d.round.bias)) return `${bad}本轮标记段缺失或形状不对`
@@ -178,7 +173,7 @@ export function parseBackup(text: string): BackupData | string {
       recent: recentN,
     },
     records: {
-      causes: Object.fromEntries(CAUSE_KEYS.map((k) => [k, causes[k] as number])) as Record<WrongCause, number>,
+      causes: Object.fromEntries(WRONG_CAUSES.map((k) => [k, causes[k] as number])) as Record<WrongCause, number>,
       wrongbook: d.records.wrongbook as WrongRecord[],
       redo: d.records.redo as { qid: string; queuedAt: number }[],
     },
@@ -276,11 +271,11 @@ export function reportVm(input: ReportInput): ReportVm {
   const windowEntries = [...records.wrongbook].sort((a, b) => b.lastAt - a.lastAt).slice(0, CAUSES_WINDOW)
   const tally = new Map<string, number>()
   for (const w of windowEntries) {
-    const labels = w.causes.length > 0 ? w.causes : ['测验记错']
+    const labels = w.causes.length > 0 ? w.causes : [QUIZ_WRONG_LABEL]
     for (const label of labels) tally.set(label, (tally.get(label) ?? 0) + 1)
   }
   const tallyTotal = [...tally.values()].reduce((a, b) => a + b, 0)
-  const canonical = [...CAUSE_KEYS, '测验记错']
+  const canonical = [...WRONG_CAUSES, QUIZ_WRONG_LABEL]
   const causes: ReportCauseVm[] = [...tally.entries()]
     .sort((a, b) => b[1] - a[1] || canonical.indexOf(a[0]) - canonical.indexOf(b[0]))
     .map(([label, count]) => ({
@@ -296,9 +291,8 @@ export function reportVm(input: ReportInput): ReportVm {
   })
   const words = wordRows(entries).slice(0, WORDS_TOP)
 
-  // 备份提醒（常驻）：未备份 / 超 7 天 → 追补句与提醒色
-  const dayMs = 86_400_000
-  const stale = backupMeta === null || now - backupMeta.lastAt > STALE_DAYS * dayMs
+  // 备份提醒（常驻）：未备份 / 距上次超过 7 个自然日 → 追补句与提醒色（dayGap 与重做隔天同一自然日口径）
+  const stale = backupMeta === null || dayGap(backupMeta.lastAt, now) > STALE_DAYS
   const backup: ReportVm['backup'] = {
     lastLabel:
       backupMeta === null
@@ -318,7 +312,7 @@ export function reportVm(input: ReportInput): ReportVm {
   return {
     overview,
     points,
-    pointsNote: '按题去重：做过 = 练过的题与记错的题取并集，错过 = 错题本条目（历史记错，重做通过后仍保留）。',
+    pointsNote: `按题去重：做过 = 练过的题与记错的题取并集，错过 = 错题本条目（历史记错，重做通过后仍保留）；正确率低于 ${Math.round(WEAK_LINE * 100)}% 标薄弱。`,
     pointsEmptyNote: points.length === 0 ? '还没有做过的题——先练一组，正确率才会出现' : null,
     causes,
     causesNote: `统计最近 ${windowEntries.length} 条记错：每条按其最近一次错因计（一条可含多类），测验记错单列`,

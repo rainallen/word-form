@@ -61,9 +61,12 @@ function dateLabel(ms: number): string {
   return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** 测验来源错题的标签（测验只记对错、无步骤错因；错题本行与学情报告错因分布共用） */
+export const QUIZ_WRONG_LABEL = '测验记错'
+
 /** 错因标签：练习来源列错因名；测验来源（无步骤错因）点名测验语义（错题本与学情报告共用） */
 export function causeLabelOf(w: WrongRecord): string {
-  return w.causes.length > 0 ? w.causes.join('、') : '测验记错'
+  return w.causes.length > 0 ? w.causes.join('、') : QUIZ_WRONG_LABEL
 }
 
 /** 「只练这个考点」确认弹窗文案（引擎成文；确认后以临时范围开组，不动长期范围） */
