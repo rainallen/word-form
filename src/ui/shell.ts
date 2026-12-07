@@ -5,6 +5,7 @@
 import type {
   AppVm,
   Engine,
+  HomeTileVm,
   PracticeQuestionVm,
   ProfileCardVm,
   QuizQuestionVm,
@@ -119,6 +120,48 @@ function renderProfileRows(vm: AppVm): void {
         <button class="btn mini danger pm-del" data-id="${p.id}">删除</button></div>`
     })
     .join('')
+}
+
+/* ---- 首页视图（13 票）：五块摘要 / 大小入口 / 出题说明，全部从 vm.home 渲染，壳不做派生计算 ---- */
+
+/** 摘要块：主值 + 小单位 + 标签（形状与文案出自引擎） */
+function tileHtml(t: HomeTileVm): string {
+  return `<div class="tile"><div class="t-val">${esc(t.value)}${t.unit ? `<small> ${esc(t.unit)}</small>` : ''}</div>
+    <div class="t-label">${esc(t.label)}</div></div>`
+}
+
+function renderHome(vm: AppVm): void {
+  const h = vm.home
+  const empty = $('home-today-empty')
+  const tiles = $('home-tiles')
+  if (!h) {
+    // 未进入档案：首页无从谈起（正常流程到不了这里——选择页是整屏态）
+    empty.hidden = true
+    tiles.innerHTML = ''
+    $('home-title-tag').textContent = ''
+    $('home-practice-note').textContent = ''
+    $('home-quiz-note').textContent = ''
+    $('home-algo-practice').textContent = ''
+    $('home-algo-quiz').textContent = ''
+    const wb = $('home-wb-badge')
+    wb.textContent = ''
+    wb.hidden = true
+    return
+  }
+  $('home-title-tag').textContent = h.titleTag
+  // 空态行与今日两块互斥（引擎裁定）；常驻三块照常渲染
+  empty.textContent = h.todayEmpty ?? ''
+  empty.hidden = h.todayEmpty === null
+  tiles.innerHTML = h.tiles.map(tileHtml).join('')
+  $('home-practice-note').textContent = h.practiceEntry.note
+  $('home-quiz-note').textContent = h.quizEntry.note
+  $('home-algo-practice').textContent = h.algoPractice
+  $('home-algo-quiz').textContent = h.algoQuiz
+  // 错题本小入口 badge 与顶栏 tab badge 同源（vm.wrongbook.badge）
+  const wb = $('home-wb-badge')
+  const n = vm.wrongbook?.badge ?? 0
+  wb.textContent = String(n)
+  wb.hidden = n === 0
 }
 
 /* ---- 设置页（07 票）：范围树 + 题数档位 + 近期练习，全部从 vm.settings 渲染 ---- */
@@ -382,6 +425,7 @@ function applyVm(vm: AppVm): void {
   renderChip(vm)
   renderTopbar(vm)
   renderProfileRows(vm)
+  renderHome(vm)
   renderSettings(vm)
   renderPractice(vm)
   renderQuiz(vm)
@@ -652,6 +696,10 @@ export function initShell(engine: Engine): void {
   }
   // 顶栏档案 chip：随时回到选择页（纯导航；不改变会话内当前档案）
   $('chip').addEventListener('click', () => showView(VIEW_PICK))
+
+  // 首页大入口（13 票）：直达 = 直接开组/开卷（空范围等守卫由引擎拒绝并 toast 说明）
+  $('home-go-practice').addEventListener('click', () => applyVm(engine.startPractice()))
+  $('home-go-quiz').addEventListener('click', () => applyVm(engine.startQuiz()))
 
   // 选择页：点卡片进入档案（唯一入口，经引擎命令）；新建按钮开编辑器
   $('pick-grid').addEventListener('click', (e) => {

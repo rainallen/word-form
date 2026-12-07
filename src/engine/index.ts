@@ -25,6 +25,7 @@ import {
   type Settings,
 } from './settings'
 import {
+  bumpDaily,
   commitResolution,
   freshProgress,
   gradeFill,
@@ -40,6 +41,7 @@ import { drawRound, loadRound, markDone, saveRound } from './round'
 import { commitGroup, loadRecent, markEver, saveRecent } from './recent'
 import { assembleQuiz, commitQuizWrongs, gradeQuiz, isAnswered, quizVm, type QuizSession, type QuizWrong } from './quiz'
 import { isRedoEligible, pickRedoServing, wrongbookVm } from './wrongbook'
+import { homeVm } from './home'
 
 export type {
   Engine,
@@ -65,6 +67,7 @@ export type {
 } from './types'
 export type { BankIssue, BankValidationReport } from './validate'
 export type {
+  DailyCount,
   FillAttempt,
   PracticeSession as PracticeSessionState,
   ProfileRecords,
@@ -74,6 +77,9 @@ export type {
 } from './practice'
 export type { Settings, SettingsPatch } from './settings'
 export type {
+  HomeEntryVm,
+  HomeTileVm,
+  HomeVm,
   QuizQuestionVm,
   QuizResultVm,
   QuizReviewDetailVm,
@@ -170,6 +176,12 @@ export function createEngine(deps: EngineDeps): Engine {
     const currentRecord = state.currentProfileId ? byId(state.currentProfileId) : undefined
     const answering = session?.prog != null && !session.prog.resolved
     const quizActive = quiz !== null && quiz.submittedAt === null // 测验进行中：速查表锁定（q6）
+    // 档案级数据只读一次，错题本 / 设置 / 首页三份视图模型共用（此前各读各的）
+    const records = currentRecord ? loadRecords(storage, currentRecord.id) : null
+    const round = currentRecord ? loadRound(storage, currentRecord.id) : null
+    const settings =
+      currentRecord ? loadSettings(storage, currentRecord.id, bank.scope) : null
+    const now = deps.clock.now()
     return {
       ok: opts.ok,
       profiles: state.profiles.map(cardOf),
@@ -181,21 +193,21 @@ export function createEngine(deps: EngineDeps): Engine {
       suggestedAv: state.profiles.length % AVATAR_COLORS,
       practice: sessionVm(session),
       quiz: quizVm(quiz),
-      wrongbook: currentRecord
-        ? wrongbookVm(
-            loadRecords(storage, currentRecord.id),
-            bank.questions,
-            loadRound(storage, currentRecord.id).done,
-            deps.clock.now(),
-          )
-        : null,
+      wrongbook:
+        records && round
+          ? wrongbookVm(records, bank.questions, round.done, now)
+          : null,
+      home:
+        records && round && settings && currentRecord
+          ? homeVm({ records, bank, settings, roundDone: round.done, now, name: currentRecord.name })
+          : null,
       // q6：答题期间速查表只有全表、绝无「本题相关」——浮层提示行说明这一点
       cheatNote: answering
         ? '答题期间打开的是全表，不做「本题相关」高亮——相关条目在做完该题后的解析里解锁'
         : '按词性分组 · 与方法页同一份 · 做完的题在其解析里高亮相关条目',
       cheatLocked: quizActive,
       cheatLabel: quizActive ? '速查表（测验中锁定）' : '速查表',
-      settings: currentRecord ? settingsVm(loadSettings(storage, currentRecord.id, bank.scope), bank.scope) : null,
+      settings: settings ? settingsVm(settings, bank.scope) : null,
       nav: opts.nav ?? null,
       notice: opts.notice ?? null,
     }
@@ -223,6 +235,7 @@ export function createEngine(deps: EngineDeps): Engine {
   /**
    * 当前题 resolved：先记「本轮已做」与「累计练过」（都不看对错），再结算一次过关 / 记错，
    * 错题记录原子落档到当前档案命名空间（wt.<id>.records，唯一写点）。
+   * 今日计数同点累计（13 票首页摘要）：一次过关计全对，否则只计做完——与错题本「记错」同边界。
    * 重做会话另有队列结算：全链路对 → 移出待重做队列；任何一步再错 → 条目回队列最前
    * （结算对象是队列条目原题——即使本组实出的是变式题；错题本条目两种情况都保留）。
    */
@@ -231,27 +244,25 @@ export function createEngine(deps: EngineDeps): Engine {
     prog.resolved = true
     prog.revealed = revealed
     const q = session!.queue[session!.idx]!
+    const now = deps.clock.now()
     saveRound(storage, state.currentProfileId!, markDone(loadRound(storage, state.currentProfileId!), q.id))
     saveRecent(storage, state.currentProfileId!, markEver(loadRecent(storage, state.currentProfileId!), q.id))
     const redoTarget = session!.redoTargets?.[session!.idx] ?? null
-    if (isCleanPass(prog)) {
-      session!.clean += 1 // 一次过关：不产生任何记录
+    const clean = isCleanPass(prog)
+    const records = loadRecords(storage, state.currentProfileId!)
+    records.daily = bumpDaily(records.daily, now, 1, clean ? 1 : 0)
+    if (clean) {
+      session!.clean += 1 // 一次过关：不产生错题记录，但今日计数照记
       if (redoTarget !== null) {
-        const records = loadRecords(storage, state.currentProfileId!)
         records.redo = records.redo.filter((r) => r.qid !== redoTarget)
-        saveRecords(storage, state.currentProfileId!, records)
       }
+      saveRecords(storage, state.currentProfileId!, records)
       return
     }
     session!.flawed += 1
-    const records = commitResolution(
-      loadRecords(storage, state.currentProfileId!),
-      q,
-      prog,
-      deps.clock.now(),
-    )
+    commitResolution(records, q, prog, now)
     if (redoTarget !== null) {
-      records.redo = redoEnqueue(records.redo, redoTarget, deps.clock.now()) // 再错（或变式再错）→ 条目回最前
+      records.redo = redoEnqueue(records.redo, redoTarget, now) // 再错（或变式再错）→ 条目回最前
     }
     saveRecords(storage, state.currentProfileId!, records)
   }
@@ -592,14 +603,17 @@ export function createEngine(deps: EngineDeps): Engine {
         it.correct ? [] : [{ q: it.q, raw: it.answer ?? '' }],
       )
       const now = deps.clock.now()
-      if (wrongs.length > 0) {
-        // 只记对/错进错题本与待重做队列（不带步骤错因；一轮制与近期练习档都不属测验）
-        saveRecords(
-          storage,
-          state.currentProfileId!,
-          commitQuizWrongs(loadRecords(storage, state.currentProfileId!), wrongs, now),
-        )
-      }
+      // 只记对/错进错题本与待重做队列（不带步骤错因；一轮制与近期练习档都不属测验）；
+      // 今日计数按整卷累计（13 票首页摘要）——全对的卷也要落档，故 records 恒写
+      const records = loadRecords(storage, state.currentProfileId!)
+      if (wrongs.length > 0) commitQuizWrongs(records, wrongs, now)
+      records.daily = bumpDaily(
+        records.daily,
+        now,
+        paper.items.length,
+        graded.filter(Boolean).length,
+      )
+      saveRecords(storage, state.currentProfileId!, records)
       paper.submittedAt = now // 交卷即冻结用时
       return buildVm({ ok: true })
     },
