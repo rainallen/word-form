@@ -13,7 +13,7 @@
 
 - 引擎行为只测命令接缝：发命令，断言返回的状态/视图模型与注入 storage 的副作用；不断言内部数组顺序或私有函数。
 - 讲解组件等**纯渲染函数**（`src/ui/components.ts`：数据形状 → HTML 字符串）按纯函数直测（`tests/ui-components.test.ts`）——它们零业务规则、零 DOM，且接入视图前没有命令接缝可走（05 票起的第三类被测面）；接入后的显隐等机制仍归 `test:smoke`。
-- UI 壳的机制性问题由 `npm run test:smoke` 覆盖（`scripts/smoke.mjs`，先 `npm run build`；驱动系统 Edge/Chrome 对 dist 单文件产物断言）；全流程冒烟在 15 票。
+- UI 壳的机制性问题由 `npm run test:smoke` 覆盖（`scripts/smoke.mjs`，先 `npm run build`；驱动系统 Edge/Chrome 对 dist 单文件产物断言）；15 票起含全流程冒烟（选档案 → 答一题含拦截 → 交小卷出复盘）与断网终验（file:// 直开单文件产物、全程零外部请求）。
 
 ## 术语纪律
 

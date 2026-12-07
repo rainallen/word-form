@@ -154,3 +154,37 @@ export function reviewDetailHtml(row: QuizReviewRowVm, cheat: readonly CheatGrou
   ${d.diagram ? diagramHtml(d.diagram) : ''}
   ${mini}`
 }
+
+/* ---- 方法页例题（15 票）：成分图解完整走一遍 —— 与练习拦截卡同一条渲染路径 ---- */
+
+/**
+ * 例题的成分切分（原型 "The music sounds ___ (beautifully). in the hall"）。
+ * 着色数据与题库 parts 同构——走 partsSentenceHtml/partsLegendHtml 渲染，
+ * 方法页看到的着色图与练习里词性选错时的拦截卡是同一形态（同一函数、同一 CSS）。
+ */
+const METHOD_EXAMPLE_PARTS: readonly SentencePart[] = [
+  { t: 'The music', c: 'subj', label: '主语' },
+  { t: 'sounds', c: 'pred', label: '系动词' },
+  { blank: true, label: '表语位置' },
+  { t: 'in the hall.', c: 'adv', label: '状语' },
+]
+
+/**
+ * 方法页图解例题（15 票）：着色句（讲解形态——空格填正确形式）+ 图例 + 一句判定依据
+ * + 三步走查（判词性 / 定考点 / 定形式）。判定依据在此允许说完整推理链——
+ * 这是讲解语境；练习拦截卡的 icptWhy 只说到成分位置为止，两者语境不同、不是同一字段。
+ */
+export function methodExampleHtml(): string {
+  return `<div class="ex-meta"><span class="tag neutral">例题 · 主系表结构</span>
+    <span class="tag kp">系动词后接形容词</span>
+    <span class="note">考点标签讲解时才出现——做题界面从不露</span></div>
+  ${partsSentenceHtml(METHOD_EXAMPLE_PARTS, { answer: 'beautiful', given: 'beautifully' })}
+  ${partsLegendHtml(METHOD_EXAMPLE_PARTS)}
+  <div class="icpt-why"><b>判定依据：</b>空格前的 sounds 是<b>系动词</b>（同类还有 look / smell / feel / taste / get / become）→ 这里缺<b>表语</b> → 表语必须用<b>形容词</b>；beautifully 是副词，进不了表语位置 → 去掉 -ly，填 <b>beautiful</b>。</div>
+  <ol class="demo-steps">
+    <li data-n="判词性"><b>sounds 是系动词</b>（同 look / smell / feel）→ 空格缺表语 → 这里要<b>形容词</b>，不是副词</li>
+    <li data-n="定考点">系动词后接形容词 → 考点「系动词后接形容词」（速查表 · 形容词组第 1 条）</li>
+    <li data-n="定形式">所给词 beautifully 是副词 → 去掉 -ly 还原成形容词 → 填 <b>beautiful</b></li>
+  </ol>
+  <p class="note">练习里第 1 步词性选错时，拦截卡自动展开的正是上面这种成分着色图；做题中卡在第 1 步，也可以随时用题卡上的「标成分」开关在原句上看成分。</p>`
+}

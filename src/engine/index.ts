@@ -14,6 +14,7 @@ import {
   type ProfileIndex,
 } from './profiles'
 import { PROFILES_KEY, legacyKeys } from './persistence'
+import { ONBOARDING_PROMPT, loadOnboarded, saveOnboarded } from './onboard'
 import {
   applyPatch,
   allLeaves,
@@ -49,6 +50,7 @@ export type {
   Clock,
   Rng,
   AppVm,
+  OnboardingVm,
   ProfileCardVm,
   ProfileInput,
   ProfileRecord,
@@ -166,7 +168,12 @@ export function createEngine(deps: EngineDeps): Engine {
     return { id: p.id, name: p.name, sub: p.sub.trim() || '学生', av: p.av }
   }
 
-  function buildVm(opts: { ok: boolean; nav?: AppVm['nav']; notice?: string }): AppVm {
+  function buildVm(opts: {
+    ok: boolean
+    nav?: AppVm['nav']
+    notice?: string
+    onboarding?: AppVm['onboarding']
+  }): AppVm {
     const currentRecord = state.currentProfileId ? byId(state.currentProfileId) : undefined
     const answering = session?.prog != null && !session.prog.resolved
     const quizActive = quiz !== null && quiz.submittedAt === null // 测验进行中：速查表锁定（q6）
@@ -196,6 +203,7 @@ export function createEngine(deps: EngineDeps): Engine {
       cheatLocked: quizActive,
       cheatLabel: quizActive ? '速查表（测验中锁定）' : '速查表',
       settings: currentRecord ? settingsVm(loadSettings(storage, currentRecord.id, bank.scope), bank.scope) : null,
+      onboarding: opts.onboarding ?? null,
       nav: opts.nav ?? null,
       notice: opts.notice ?? null,
     }
@@ -303,12 +311,17 @@ export function createEngine(deps: EngineDeps): Engine {
       ensureBoot()
       const valid = validateInput(input)
       if (typeof valid === 'string') return reject(valid)
+      // 首访引导（15 票）：只在「0 → 1 个档案」且从未提示过时触发；
+      // 提示与落档同一命令——vm 发出的瞬间 wt.onboard 已写好，任何收尾方式都不会再弹
+      const firstEver = state.profiles.length === 0 && !loadOnboarded(storage)
+      if (firstEver) saveOnboarded(storage)
       const index = loadIndex(storage) ?? fallbackIndex(storage)
       const { id, index: next } = allocateProfileId(index)
       commitProfile(next, { id, name: valid.name, sub: '', av: valid.av })
       return buildVm({
         ok: true,
         notice: `已创建档案【${valid.name}】——回到选择页（或设置页）点击即可进入`,
+        onboarding: firstEver ? ONBOARDING_PROMPT : undefined,
       })
     },
 

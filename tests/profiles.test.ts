@@ -43,8 +43,9 @@ describe('新建档案（createProfile）', () => {
     expect(vm.profiles).toEqual([{ id: 'p1', name: '小林', sub: '学生', av: 1 }])
     expect(vm.pickHint).toBeNull()
 
-    // 全局索引 + 首个档案的命名空间记录（wt.p1.profile）
-    expect(storage.keys().sort()).toEqual(['wt.p1.profile', 'wt.profiles'])
+    // 全局索引 + 首个档案的命名空间记录（wt.p1.profile）+ 首访引导落档（15 票：与提示同命令写入）
+    expect(storage.keys().sort()).toEqual(['wt.onboard', 'wt.p1.profile', 'wt.profiles'])
+    expect(JSON.parse(storage.get('wt.onboard')!).data).toBe(true)
     const index = JSON.parse(storage.get('wt.profiles')!) as { schemaVersion: number; data: { ids: string[]; seq: number } }
     expect(index.schemaVersion).toBe(1)
     expect(index.data).toEqual({ ids: ['p1'], seq: 1 })
@@ -175,7 +176,8 @@ describe('删除档案（deleteProfile）', () => {
     expect(vm.notice).toContain('小芳')
     expect(vm.nav).toBeNull() // 删的不是当前档案，原地不动
     expect(vm.current?.id).toBe('p1')
-    expect(storage.keys().sort()).toEqual(['wt.p1.profile', 'wt.profiles'])
+    // wt.onboard 是全局键，不属任何档案命名空间——删除档案不清它
+    expect(storage.keys().sort()).toEqual(['wt.onboard', 'wt.p1.profile', 'wt.profiles'])
     const index = JSON.parse(storage.get('wt.profiles')!).data
     expect(index.ids).toEqual(['p1'])
   })
@@ -309,5 +311,67 @@ describe('新建档案的默认头像色（引擎派生，壳不做计算）', (
     engine.createProfile({ name: '小林', av: 0 })
     engine.createProfile({ name: '小芳', av: 1 })
     expect(engine.openApp().suggestedAv).toBe(2)
+  })
+})
+
+describe('首访方法页引导（15 票，spec 故事 62）', () => {
+  it('创建本浏览器第一个档案：vm 携带引导文案（看方法页 / 跳过两键齐全）', () => {
+    const storage = memoryStorage()
+    const engine = newEngine(storage)
+    engine.openApp()
+    const vm = engine.createProfile({ name: '小林', av: 0 })
+    expect(vm.onboarding).not.toBeNull()
+    expect(vm.onboarding!.title).toContain('方法')
+    expect(vm.onboarding!.viewLabel).toContain('看方法页')
+    expect(vm.onboarding!.skipLabel).toContain('跳过')
+    expect(vm.onboarding!.body.length).toBeGreaterThan(0)
+  })
+
+  it('提示与落档同一命令：wt.onboard 已写，之后一切命令的 vm.onboarding 恒为 null（跳过不需要命令）', () => {
+    const storage = memoryStorage()
+    const engine = newEngine(storage)
+    engine.openApp()
+    engine.createProfile({ name: '小林', av: 0 })
+    // 用户「跳过」没有对应命令——后续任意命令都不再携带提示
+    expect(engine.selectProfile('p1').onboarding).toBeNull()
+    expect(engine.startPractice().onboarding).toBeNull()
+    expect(engine.openApp().onboarding).toBeNull()
+  })
+
+  it('第二个档案起不再提示（同一会话）', () => {
+    const storage = memoryStorage()
+    const engine = newEngine(storage)
+    engine.openApp()
+    engine.createProfile({ name: '小林', av: 0 })
+    expect(engine.createProfile({ name: '小芳', av: 1 }).onboarding).toBeNull()
+  })
+
+  it('老档案不再提示：已有档案的浏览器（新会话）创建档案也无引导', () => {
+    const storage = memoryStorage()
+    const engine = newEngine(storage)
+    engine.openApp()
+    engine.createProfile({ name: '小林', av: 0 })
+    // 模拟之后重新打开应用（全新引擎会话、读同一 storage）
+    const reopened = newEngine(storage)
+    reopened.openApp()
+    expect(reopened.createProfile({ name: '小芳', av: 1 }).onboarding).toBeNull()
+  })
+
+  it('旧单档案版本迁移建档不触发引导（升级用户是老档案）', () => {
+    const storage = memoryStorage()
+    storage.set('wt.settings', '{"schemaVersion":1,"data":{"pcount":10}}')
+    const engine = newEngine(storage)
+    engine.openApp() // 迁移自动建档（ensureBoot 内建，不走 createProfile）
+    expect(engine.createProfile({ name: '小芳', av: 1 }).onboarding).toBeNull()
+  })
+
+  it('非法创建不触发引导：拒绝时不写 wt.onboard', () => {
+    const storage = memoryStorage()
+    const engine = newEngine(storage)
+    engine.openApp()
+    expect(engine.createProfile({ name: '   ', av: 0 }).ok).toBe(false)
+    expect(storage.get('wt.onboard')).toBeNull()
+    // 第一次合法创建仍会提示（拒绝没有消耗掉唯一一次提示）
+    expect(engine.createProfile({ name: '小林', av: 0 }).onboarding).not.toBeNull()
   })
 })

@@ -6,6 +6,7 @@ import {
   cluesListHtml,
   diagramHtml,
   givenHtml,
+  methodExampleHtml,
   partsLegendHtml,
   partsSentenceHtml,
   reviewDetailHtml,
@@ -346,5 +347,37 @@ describe('讲解组装件（练习解析与测验复盘共用）', () => {
       '<button type="button" class="btn" data-cheat>打开速查表（全表）</button>',
     )
     expect(cheatBtnHtml('打开速查表（交卷后解锁）')).toContain('交卷后解锁')
+  })
+})
+
+describe('方法页例题（methodExampleHtml，15 票）', () => {
+  const html = methodExampleHtml()
+
+  it('着色句走 parts 渲染（与练习拦截卡同一条路径）：主语 / 系动词 / 空格表语位置 / 状语齐', () => {
+    expect(html).toContain('The music')
+    expect(html).toContain('sounds')
+    expect(html).toContain('pc pc-subj')
+    expect(html).toContain('pc pc-pred')
+    expect(html).toContain('pc-blank') // 空格着色块——拦截卡同形态
+    expect(html).toContain('表语位置') // 空格充当的成分
+    expect(html).toContain('状语')
+    expect(html).toContain('in the hall.')
+  })
+
+  it('讲解形态：空格填正确形式 beautiful、附所给词胶囊 beautifully', () => {
+    expect(html).toContain('<b>beautiful</b>')
+    expect(html).toContain('beautifully（原形）')
+  })
+
+  it('三步走查齐：判词性 / 定考点 / 定形式 各一条 demo-step', () => {
+    expect(html).toMatch(/<li data-n="判词性">/)
+    expect(html).toMatch(/<li data-n="定考点">/)
+    expect(html).toMatch(/<li data-n="定形式">/)
+  })
+
+  it('判定依据说完整推理链，并点名练习拦截卡就是这张图的形态', () => {
+    expect(html).toContain('判定依据')
+    expect(html).toContain('系动词')
+    expect(html).toContain('拦截卡')
   })
 })

@@ -403,6 +403,20 @@ export interface SettingsVm {
   recent: number
 }
 
+/**
+ * 首访方法页引导（15 票，spec 故事 62）：弹窗文案。只在「创建本浏览器第一个档案」的
+ * 成功响应里非 null——出现的同时引擎已落档 wt.onboard，看方法页 / 跳过（含 Esc）
+ * 都不会再出现；两键都只是壳层导航收尾，没有对应的引擎命令。
+ */
+export interface OnboardingVm {
+  title: string
+  body: string
+  /** 主按钮（进方法页）文案 */
+  viewLabel: string
+  /** 次按钮（跳过）文案 */
+  skipLabel: string
+}
+
 /** 档案命令的返回视图模型：UI 壳所需的一切（导航意图与提示文案也在其中，壳不做派生计算） */
 export interface AppVm {
   /** 命令是否生效（false = 被引擎拒绝，状态未变，notice 说明原因） */
@@ -429,6 +443,8 @@ export interface AppVm {
   cheatLabel: string
   /** 设置页视图（未进入档案时为 null——设置按档案存） */
   settings: SettingsVm | null
+  /** 首访方法页引导（仅创建第一个档案的成功响应非 null；出现即已落档，不会再次出现） */
+  onboarding: OnboardingVm | null
   /** 命令后的导航意图：'pick' 回选择页、'home' 进首页、'practice' 进练习页、'quiz' 进测验页；null = 原地不动 */
   nav: 'pick' | 'home' | 'practice' | 'quiz' | null
   /** 一次性提示（欢迎语 / 操作结果 / 拒绝原因）；null = 无 */
