@@ -37,6 +37,7 @@ import {
   type QuestionProgress,
 } from './practice'
 import { drawRound, loadRound, markDone, saveRound } from './round'
+import { commitGroup, loadRecent, markEver, saveRecent } from './recent'
 import { assembleQuiz, commitQuizWrongs, gradeQuiz, isAnswered, quizVm, type QuizSession, type QuizWrong } from './quiz'
 import { isRedoEligible, pickRedoServing, wrongbookVm } from './wrongbook'
 
@@ -220,7 +221,7 @@ export function createEngine(deps: EngineDeps): Engine {
   }
 
   /**
-   * 当前题 resolved：先记「本轮已做」（不看对错），再结算一次过关 / 记错，
+   * 当前题 resolved：先记「本轮已做」与「累计练过」（都不看对错），再结算一次过关 / 记错，
    * 错题记录原子落档到当前档案命名空间（wt.<id>.records，唯一写点）。
    * 重做会话另有队列结算：全链路对 → 移出待重做队列；任何一步再错 → 条目回队列最前
    * （结算对象是队列条目原题——即使本组实出的是变式题；错题本条目两种情况都保留）。
@@ -231,6 +232,7 @@ export function createEngine(deps: EngineDeps): Engine {
     prog.revealed = revealed
     const q = session!.queue[session!.idx]!
     saveRound(storage, state.currentProfileId!, markDone(loadRound(storage, state.currentProfileId!), q.id))
+    saveRecent(storage, state.currentProfileId!, markEver(loadRecent(storage, state.currentProfileId!), q.id))
     const redoTarget = session!.redoTargets?.[session!.idx] ?? null
     if (isCleanPass(prog)) {
       session!.clean += 1 // 一次过关：不产生任何记录
@@ -480,7 +482,16 @@ export function createEngine(deps: EngineDeps): Engine {
     nextQuestion() {
       if (!session?.prog?.resolved) return reject('先答完这道题')
       session.idx += 1
-      session.prog = session.idx < session.queue.length ? openCurrentQuestion() : null // 越过末题 → 组末小结
+      if (session.idx < session.queue.length) {
+        session.prog = openCurrentQuestion()
+      } else {
+        session.prog = null // 越过末题 → 组末小结；这组自此算「已完成练习组」
+        saveRecent(
+          storage,
+          state.currentProfileId!,
+          commitGroup(loadRecent(storage, state.currentProfileId!), session.queue.map((q) => q.id)),
+        )
+      }
       return buildVm({ ok: true })
     },
 
@@ -536,20 +547,22 @@ export function createEngine(deps: EngineDeps): Engine {
       if (bank.questions.length === 0) return reject('题库里还没有题，无法开始测验')
       const settings = loadSettings(storage, state.currentProfileId, bank.scope)
       if (settings.scope.length === 0) {
-        return reject(emptyScopeNotice('测验')) // 空范围守卫（07 票预告、本票接入）：不静默空转
+        return reject(emptyScopeNotice('测验')) // 空范围守卫（07 票预告、08 票接入）：不静默空转
       }
       const pool = bank.questions.filter((q) => settings.scope.includes(q.point))
       if (pool.length === 0) {
         return reject('测验范围里还没有题目——先在设置页扩大范围')
       }
-      const queue = assembleQuiz(pool, settings.qcount, deps.rng)
+      // 近期跟随：近 N 组（N=设置值）驱动权重与原题回避；空态在 assembleQuiz 内退回考频配比
+      const recentState = loadRecent(storage, state.currentProfileId)
+      const queue = assembleQuiz(pool, settings.qcount, deps.rng, {
+        groups: recentState.groups.slice(-settings.recent),
+        ever: new Set(recentState.ever),
+      })
       quiz = {
-        queue,
-        answers: queue.map(() => null),
+        items: queue.map((q) => ({ q, answer: null, correct: null, open: null })),
         startedAt: deps.clock.now(),
         submittedAt: null,
-        graded: null,
-        reviewOpen: null,
       }
       return buildVm({ ok: true, nav: 'quiz' })
     },
@@ -557,10 +570,10 @@ export function createEngine(deps: EngineDeps): Engine {
     setQuizAnswer(index, text) {
       if (!quiz) return reject('现在没有进行中的测验')
       if (quiz.submittedAt !== null) return reject('这张卷已经交过了')
-      if (!Number.isInteger(index) || index < 0 || index >= quiz.queue.length) {
+      if (!Number.isInteger(index) || index < 0 || index >= quiz.items.length) {
         return reject('卷上没有这一题')
       }
-      quiz.answers[index] = text
+      quiz.items[index]!.answer = text
       return buildVm({ ok: true })
     },
 
@@ -568,17 +581,19 @@ export function createEngine(deps: EngineDeps): Engine {
       const paper = quiz
       if (!paper) return reject('现在没有进行中的测验')
       if (paper.submittedAt !== null) return reject('这张卷已经交过了')
-      const remaining = paper.answers.filter((a) => !isAnswered(a)).length
+      const remaining = paper.items.filter((it) => !isAnswered(it.answer)).length
       if (remaining > 0) return reject(`还有 ${remaining} 题没答完——答完才能交卷`) // 未答完禁交卷
       const graded = gradeQuiz(paper) // 统一判分：与练习同口径（gradeFill 单源），只取对/错
-      paper.graded = graded
-      paper.reviewOpen = graded.map((ok) => !ok) // 复盘默认态：错题展开、对题收起
-      const wrongs: QuizWrong[] = paper.queue.flatMap((q, i) =>
-        graded[i] ? [] : [{ q, raw: paper.answers[i] ?? '' }],
+      paper.items.forEach((it, i) => {
+        it.correct = graded[i]
+        it.open = !graded[i] // 复盘默认态：错题展开、对题收起
+      })
+      const wrongs: QuizWrong[] = paper.items.flatMap((it) =>
+        it.correct ? [] : [{ q: it.q, raw: it.answer ?? '' }],
       )
       const now = deps.clock.now()
       if (wrongs.length > 0) {
-        // 只记对/错进错题本与待重做队列（不带步骤错因；一轮制的轮档不属测验）
+        // 只记对/错进错题本与待重做队列（不带步骤错因；一轮制与近期练习档都不属测验）
         saveRecords(
           storage,
           state.currentProfileId!,
@@ -593,8 +608,9 @@ export function createEngine(deps: EngineDeps): Engine {
       const paper = quiz
       if (!paper) return reject('现在没有进行中的测验')
       if (paper.submittedAt === null) return reject('交卷后的复盘里才能展开讲解')
-      if (!Number.isInteger(no) || no < 1 || no > paper.queue.length) return reject('卷上没有这一题')
-      paper.reviewOpen![no - 1] = !paper.reviewOpen![no - 1]!
+      if (!Number.isInteger(no) || no < 1 || no > paper.items.length) return reject('卷上没有这一题')
+      const it = paper.items[no - 1]!
+      it.open = !it.open
       return buildVm({ ok: true })
     },
   }
