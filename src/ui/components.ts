@@ -183,8 +183,8 @@ export function methodExampleHtml(): string {
   <div class="icpt-why"><b>判定依据：</b>空格前的 sounds 是<b>系动词</b>（同类还有 look / smell / feel / taste / get / become）→ 这里缺<b>表语</b> → 表语必须用<b>形容词</b>；beautifully 是副词，进不了表语位置 → 去掉 -ly，填 <b>beautiful</b>。</div>
   <ol class="demo-steps">
     <li data-n="判词性"><b>sounds 是系动词</b>（同 look / smell / feel）→ 空格缺表语 → 这里要<b>形容词</b>，不是副词</li>
-    <li data-n="定考点">系动词后接形容词 → 考点「系动词后接形容词」（速查表 · 形容词组第 1 条）</li>
+    <li data-n="定考点">系动词后接形容词 → 考点「系动词后接形容词」（速查表 · 形容词组第 1 条）；这类只叠加一种变化，选一项就够——空格里叠加两种变化的题（如 children's）可以多选再按「确定」</li>
     <li data-n="定形式">所给词 beautifully 是副词 → 去掉 -ly 还原成形容词 → 填 <b>beautiful</b></li>
   </ol>
-  <p class="note">练习里第 1 步词性选错时，拦截卡自动展开的正是上面这种成分着色图；做题中卡在第 1 步，也可以随时用题卡上的「标成分」开关在原句上看成分。</p>`
+  <p class="note">练习里第 1 步词性选错时，拦截卡自动展开的正是上面这种成分着色图；做题中卡在第 1 步，也可以随时用题卡上的「标成分」开关在原句上看成分。第 2 步选考点可多选、按「确定」提交：含没参与变化的选项会被拦下并给出文字线索。</p>`
 }

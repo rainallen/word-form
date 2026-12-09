@@ -39,6 +39,7 @@ import {
   freshProgress,
   gradeFill,
   isCleanPass,
+  judgingSetOf,
   loadRecords,
   redoEnqueue,
   saveRecords,
@@ -504,14 +505,31 @@ export function createEngine(deps: EngineDeps): Engine {
       }
       return buildVm({ ok: true })
     },
-    pickPoint(option) {
+    togglePoint(option) {
       const gate = stepGate(2, '现在不在第 2 步')
       if ('vm' in gate) return gate.vm
+      const prog = gate.prog
+      if (!prog.pointOrder.includes(option)) return reject('没有这个考点选项')
+      prog.pointSelected = prog.pointSelected.includes(option)
+        ? prog.pointSelected.filter((o) => o !== option)
+        : [...prog.pointSelected, option]
+      return buildVm({ ok: true })
+    },
+    submitPoints() {
+      const gate = stepGate(2, '现在不在第 2 步')
+      if ('vm' in gate) return gate.vm
+      const prog = gate.prog
+      if (prog.pointSelected.length === 0) return reject('先选一个考点，再按「确定」')
       const q = session!.queue[session!.idx]!
-      if (option !== q.point) {
-        gate.prog.pointWrongPicks.push(option)
+      const judging = judgingSetOf(q)
+      const wrong = prog.pointSelected.filter((o) => !judging.has(o))
+      // 宽容判对：含主考点且不含任何未标注项（判分集合 = 主 ∪ 副考点）
+      if (wrong.length === 0 && prog.pointSelected.includes(q.point)) {
+        prog.stage = 3
       } else {
-        gate.prog.stage = 3
+        // 按项记账：每个未标注的已选项各记一次「考点判错」；已选集合保留供改选重交
+        prog.pointBlocked = true
+        prog.pointWrongPicks.push(...wrong)
       }
       return buildVm({ ok: true })
     },

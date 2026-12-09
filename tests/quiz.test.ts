@@ -420,7 +420,8 @@ describe('交卷记档：只记对/错进错题本与待重做队列', () => {
     const p = engine.startPractice()
     const rec = recOf(bank, p.practice!.question!.pre)
     engine.pickPos(rec.pos)
-    engine.pickPoint(rec.point)
+    engine.togglePoint(rec.point)
+    engine.submitPoints()
     engine.submitFill('zzz')
     engine.revealAnswer()
 

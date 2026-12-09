@@ -73,6 +73,11 @@ export type WrongCause = '词性判错' | '考点判错' | '形式错' | '拼写
 export interface PickVm {
   label: string
   state: 'idle' | 'picked' | 'missed'
+  /** 第 2 步多选作答态：学生当前已选（02 票；第 1 步单选点选即判，恒 false） */
+  on: boolean
+  /** chip 可否点击（规则在引擎）：done 重看全禁用；第 1 步错选禁用（单选点选即判）；
+   *  第 2 步错选不禁用——多选要能取消错项改选重交（02 票） */
+  disabled: boolean
 }
 
 /**
@@ -88,11 +93,11 @@ export interface StepVm {
   summary: { ok: boolean; text: string } | null
   /** done 步骤的展开重看态（初始收起，toggleStepDetail 切换） */
   expanded: boolean
-  /** 第 1/2 步选项（active 面板与 done 展开重看渲染；ghost 为 null） */
+  /** 第 1/2 步选项（active 面板与 done 展开重看渲染；ghost 为 null；第 2 步 active 另携带 on 多选暂存态） */
   picks: PickVm[] | null
   /** 第 1 步文字版拦截（最近一次词性错选 + 判定依据；无错选为 null；成分着色形态 06 票） */
   intercept: { wrongPick: string; why: string } | null
-  /** 第 2 步考点选错的文字线索（有错选才非空；04 票为文字版） */
+  /** 第 2 步「确定」提交被拦后的文字线索（被拦过即非空；04 票为文字版，02 票起门是被拦提交） */
   hint: string | null
   /** 第 3 步最近一次提交（未提交为 null） */
   lastFill: string | null
@@ -105,7 +110,7 @@ export interface ExplainVm {
   /** clean=一次过关（三步无错且首填即对）/ flawed=中途有错最终填对 / failed=看了解析记为错 */
   outcome: 'clean' | 'flawed' | 'failed'
   banner: string
-  /** 讲解时才出现的考点标签 */
+  /** 讲解时才出现的考点标签（主考点；有副考点标注时后括注，如「所有格 · 's/of（副：单复数（不规则））」） */
   point: string
   /** 档位标签文案（'图解档 · 成分分析' / '线索档 · 关键词线索'）——不出现「难度」字样 */
   modeTag: string
@@ -599,8 +604,11 @@ export interface Engine {
   toggleMark(): AppVm
   /** 第 1 步选词性：错选记拦截（文字版判定依据），对则进第 2 步 */
   pickPos(pos: Pos): AppVm
-  /** 第 2 步选考点：错选出文字线索，对则进第 3 步 */
-  pickPoint(option: string): AppVm
+  /** 第 2 步点选/取消一个考点 chip（02 票多选暂存，不判分；判分在「确定」） */
+  togglePoint(option: string): AppVm
+  /** 第 2 步「确定」提交：宽容判对——选中集合含主考点且不含任何未标注项（判分集合 = 主 ∪ 副考点）
+   *  即进第 3 步；否则每个未标注的已选项各记一次「考点判错」，已选集合保留、文字线索出现，可改选重交 */
+  submitPoints(): AppVm
   /** 第 3 步提交形式：规范化后与答案全等判对（考试同口径），否则查 wrong 映射归因 */
   submitFill(text: string): AppVm
   /** 第 3 步判错后直接看解析：本题记为错并进错题本/待重做队列 */

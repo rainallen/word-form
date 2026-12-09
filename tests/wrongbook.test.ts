@@ -120,14 +120,16 @@ type AppVmLike = ReturnType<Engine['startRedo']>
 /** 一道题走「一次过关」最快路径 */
 function cleanPass(engine: Engine, rec: QuestionRecord): void {
   engine.pickPos(rec.pos)
-  engine.pickPoint(rec.point)
+  engine.togglePoint(rec.point)
+  engine.submitPoints()
   expect(engine.submitFill(rec.answer).practice!.question!.resolved).toBe(true)
 }
 
 /** 一道题走「判错后看解析」最快路径（resolved 记错） */
 function failByReveal(engine: Engine, rec: QuestionRecord): void {
   engine.pickPos(rec.pos)
-  engine.pickPoint(rec.point)
+  engine.togglePoint(rec.point)
+  engine.submitPoints()
   engine.submitFill('zzz')
   expect(engine.revealAnswer().practice!.question!.resolved).toBe(true)
 }
@@ -415,7 +417,8 @@ describe('变式优先：有未做过的同考点变式先出，用尽回退原�
     const vm2 = e2.startRedo()
     const q1 = currentOf(vm2, bank)
     e2.pickPos(q1.pos)
-    e2.pickPoint(q1.point)
+    e2.togglePoint(q1.point)
+    e2.submitPoints()
     e2.submitFill(q1.answer)
     const vm3 = e2.nextQuestion()
     const q2 = currentOf(vm3, bank)
