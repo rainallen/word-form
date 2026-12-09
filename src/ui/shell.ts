@@ -4,6 +4,7 @@
  */
 import type {
   AppVm,
+  BuildTileVm,
   Engine,
   ExportFileVm,
   HomeTileVm,
@@ -240,6 +241,9 @@ const VIEW_PRACTICE = 'view-practice'
 /** 上一帧拦截计数（纯视图机械态）：拦截卡只在「错选刚发生」时滚动进视野 */
 let lastIntercepts = 0
 
+/** 上一帧作答步（纯视图机械态）：焦点只在「刚进入第 3 步」时落输入框，点拼装块不抢焦点 */
+let lastStage: 1 | 2 | 3 | null = null
+
 /** 拦截卡 / 标成分共用的题面上下文（着色数据全部来自 vm，壳不做派生计算） */
 interface SentenceCtx {
   parts: SentencePart[]
@@ -278,6 +282,11 @@ function pickHtml(p: { label: string; state: string; on: boolean; disabled: bool
   return `<button type="button" class="${cls}" ${attr}${p.disabled ? ' disabled' : ''}>${esc(p.label)}</button>`
 }
 
+/** 拼装块按钮（04 票）：面文本与可接性全部来自 vm（折算语义在引擎 tilebuild） */
+function buildTileHtml(t: BuildTileVm, i: number): string {
+  return `<button type="button" class="bt bt-${t.kind}" data-tile="${i}"${t.disabled ? ' disabled' : ''}>${esc(t.text)}</button>`
+}
+
 function stepHtml(s: StepVm, ctx: SentenceCtx): string {
   if (s.state === 'ghost') return '<div class="step-slot" aria-hidden="true"></div>'
   const detailInner =
@@ -312,6 +321,14 @@ function stepHtml(s: StepVm, ctx: SentenceCtx): string {
       <div class="fillrow"><input class="fill" id="p-fill" autocomplete="off" spellcheck="false" placeholder="填适当形式" value="${esc(s.lastFill ?? '')}">
         <button type="button" class="btn primary" id="p-submit">提交答案</button>
         <span class="note">判分与考试一致：忽略首尾空格与大小写，其余差异判错</span></div>
+      <div class="build-zone">
+        <div class="bt-row">${s.build!.tiles.map((t, i) => buildTileHtml(t, i)).join('')}</div>
+        <div class="build-ops">
+          <button type="button" class="btn mini" id="p-back"${s.build!.canBackspace ? '' : ' disabled'}>⌫ 退格</button>
+          <button type="button" class="btn mini" id="p-clear"${s.build!.canBackspace ? '' : ' disabled'}>清空</button>
+          <span class="note">点块拼答案（所给词原形也在块里）或直接打字，两条路判分一致</span>
+        </div>
+      </div>
       ${s.fillWrong ? wrongboxHtml(s.fillWrong) : ''}
     </div>`
   }
@@ -410,8 +427,10 @@ function renderPractice(vm: AppVm): void {
   // 拦截卡只在计数增长（错选刚发生）时滚动进视野——开着拦截卡切换标成分不跳视口
   const interceptJumped = q.intercepts > lastIntercepts && !q.resolved
   lastIntercepts = q.intercepts
-  // 第 3 步作答中：焦点落在填空输入；拦截卡出现：滚到着色图；解析出现：滚动到结果区
-  if (!q.resolved && q.stage === 3) {
+  // 刚进入第 3 步（步跳变）：焦点落在填空输入；之后点拼装块/重渲染不抢焦点（04 票）
+  const enteredStage3 = !q.resolved && q.stage === 3 && lastStage !== 3
+  lastStage = q.resolved ? null : q.stage
+  if (enteredStage3) {
     const fill = document.getElementById('p-fill') as HTMLInputElement | null
     fill?.focus()
   } else if (interceptJumped && q.stage === 1) {
@@ -947,6 +966,19 @@ export function initShell(engine: Engine): void {
     if (target.closest('#p-submit')) {
       const fill = document.getElementById('p-fill') as HTMLInputElement | null
       if (fill) applyVm(engine.submitFill(fill.value))
+      return
+    }
+    if (target.closest('#p-back')) {
+      applyVm(engine.backspaceBuild()) // ⌫ 退格删末块（拼装串同步输入框）
+      return
+    }
+    if (target.closest('#p-clear')) {
+      applyVm(engine.clearBuild()) // 清空重拼
+      return
+    }
+    const bt = target.closest<HTMLButtonElement>('.bt[data-tile]')
+    if (bt && !bt.disabled) {
+      applyVm(engine.tapBuildTile(Number(bt.dataset.tile))) // 点块线性追加
       return
     }
     const line = target.closest<HTMLElement>('.step-line')

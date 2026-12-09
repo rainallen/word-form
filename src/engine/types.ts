@@ -80,6 +80,22 @@ export interface PickVm {
   disabled: boolean
 }
 
+/** 拼装区单块视图（04 票）：面文本即拼进答案的表层串；disabled = 当前串形状接不上（规则在引擎） */
+export interface BuildTileVm {
+  kind: 'suffix' | 'prefix' | 'func' | 'word'
+  text: string
+  disabled: boolean
+}
+
+/** 第 3 步拼装区视图（04 票）：按所给词词性的固定全量块 + 原形块（居首）；不裁剪不排序（防泄底） */
+export interface BuildVm {
+  tiles: BuildTileVm[]
+  /** 已拼块序列折算出的串（未拼为 ''）——与打字共用一个输入框（恢复值单源 lastFill） */
+  built: string
+  /** 已拼至少一块（⌫ 与清空共用） */
+  canBackspace: boolean
+}
+
 /**
  * 三步之一的面板视图：active 作答中 / done 已收敛（一行小结，可展开重看）/ ghost 未解锁灰占位线。
  * 泄底纪律：作答期（state ≠ done）绝不标出正确项；考点/答案只进 done 小结与解析。
@@ -95,6 +111,8 @@ export interface StepVm {
   expanded: boolean
   /** 第 1/2 步选项（active 面板与 done 展开重看渲染；ghost 为 null；第 2 步 active 另携带 on 多选暂存态） */
   picks: PickVm[] | null
+  /** 第 3 步拼装区（仅作答中的第 3 步非 null；04 票） */
+  build: BuildVm | null
   /** 第 1 步文字版拦截（最近一次词性错选 + 判定依据；无错选为 null；成分着色形态 06 票） */
   intercept: { wrongPick: string; why: string } | null
   /** 第 2 步「确定」提交被拦后的文字线索（被拦过即非空；04 票为文字版，02 票起门是被拦提交） */
@@ -611,6 +629,13 @@ export interface Engine {
   submitPoints(): AppVm
   /** 第 3 步提交形式：规范化后与答案全等判对（考试同口径），否则查 wrong 映射归因 */
   submitFill(text: string): AppVm
+  /* ---- 第 3 步点选构造（04 票：拼装区与打字并存，判分口径零改动） ---- */
+  /** 点一个拼装块线性追加到答案末尾（块对此刻串不可接则拒绝；同步输入草稿） */
+  tapBuildTile(index: number): AppVm
+  /** 「⌫」退格删末块（清到零块时输入草稿一并清空） */
+  backspaceBuild(): AppVm
+  /** 「清空」重拼（清到零块时输入草稿一并清空） */
+  clearBuild(): AppVm
   /** 第 3 步判错后直接看解析：本题记为错并进错题本/待重做队列 */
   revealAnswer(): AppVm
   /** 展开/收起已完成步骤的重看内容 */

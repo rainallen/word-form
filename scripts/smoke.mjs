@@ -1,5 +1,5 @@
 /**
- * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；07 票加设置页范围树与档位；08 票加测验闭环；11 票加错题本机制；13 票加首页摘要与大入口；14 票加报告与数据出口；15 票加方法页、首访引导、全流程含拦截与断网终验；point-multi 02 票加第 2 步多选确定与拦截/重交两路径）。
+ * UI 壳冒烟（03 票弹窗 bug 后沉淀；04 票加练习三步闭环；07 票加设置页范围树与档位；08 票加测验闭环；11 票加错题本机制；13 票加首页摘要与大入口；14 票加报告与数据出口；15 票加方法页、首访引导、全流程含拦截与断网终验；point-multi 02 票加第 2 步多选确定与拦截/重交两路径；point-multi 04 票加第 3 步拼装区与拼错/拼对两路径）。
  *
  * 用法：npm run build && npm run test:smoke
  * 前置：本机装有 Edge 或 Chrome（playwright-core 经 channel 驱动系统浏览器，不下载浏览器）。
@@ -264,6 +264,23 @@ try {
   await check('多选拦截路径：全选确定后被拦（文字线索 + 错项标记）', step2.hadHint && step2.missedN >= 2)
   await check('取消错项改选重交通过（填空输入出现）', await page.isVisible('#p-fill'))
 
+  // 第 3 步拼装区（04 票）：块按所给词词性全量出、与打字框并存；驱动「拼错提交可见归因」与退格/清空机制
+  await check(
+    '第 3 步拼装区出现（按词性全量块 + ⌫/清空）',
+    (await page.isVisible('#p-body .build-zone')) && (await page.locator('#p-body .bt[data-tile]').count()) > 3,
+  )
+  await check('拼装块无答案高亮形态（防泄底）', (await page.locator('#p-body .bt.picked, #p-body .bt.hl').count()) === 0)
+  await page.locator('#p-body .bt[data-tile]:not([disabled])').first().click() // 原形块（居首，恒可点）
+  await page.locator('#p-body .bt-func:not([disabled]), #p-body .bt-word:not([disabled])').nth(1).click() // 再点一个功能词/整词块
+  const builtVal = await page.inputValue('#p-fill')
+  await check('点块折算进输入框，多词块自动带空格', builtVal.includes(' ') && builtVal.trim().length > 0)
+  await page.click('#p-submit')
+  await check('拼错的串提交可见归因（判错横幅）', await page.isVisible('#p-body .banner.bad'))
+  await page.click('#p-back') // ⌫ 退格删末块
+  await check('⌫ 退格删末块（输入框随之收敛为单块）', !(await page.inputValue('#p-fill')).includes(' '))
+  await page.click('#p-clear') // 清空重拼
+  await check('清空后输入框为空（草稿一并清）', (await page.inputValue('#p-fill')) === '')
+
   // 第 3 步：先判错（zzz 必错），再走「直接看解析」
   await page.fill('#p-fill', 'zzz')
   await page.click('#p-submit')
@@ -316,6 +333,36 @@ try {
   await check('练习题数档位选中 5', await page.isVisible('#set-pcount .seg-btn.on[data-v="5"]'))
   await check('档位保存提示出现', await page.isVisible('#toast:has-text("已保存")'))
 
+  // 8.4 拼装通过路径（04 票）：范围清空后只勾「不可数名词」——该考点唯一题 unc1（sugar → sugar，
+  //     答案即所给词原形）→ 第 3 步只点原形块提交即正确答案，确定性驱动「点选拼出正确答案提交通过」。
+  //     7.9 段的练习会话还挂着（未推进），重进档案作废后再开新组，新范围才生效
+  await page.click('#scope-none')
+  // 名词组默认收起（范围树只展开第 0 组）：先展开再勾叶子，否则 input 不可见。
+  // 按组头精确过滤——子串会撞「人称代词 / 动名词」的叶子
+  await page
+    .locator('#scope-tree .tree-group')
+    .filter({ has: page.locator('.glabel b', { hasText: '名词' }) })
+    .locator('.chev')
+    .click()
+  await page.locator('#scope-tree .leaf input[data-leaf="不可数名词"]').check()
+  await page.click('#chip')
+  await page.click('.profile-card')
+  await page.waitForTimeout(200)
+  await page.click('[data-view="view-practice"]')
+  await page.click('#p-start')
+  await page.locator('#p-body .chip[data-pos]:not([disabled])').last().click() // 第 1 步点到推进（同第 7 段机制）
+  for (let i = 0; i < 6 && !(await page.isVisible('#p-body .optlist')); i++) {
+    await page.locator('#p-body .chip[data-pos]:not([disabled])').first().click()
+  }
+  await completeStep2(page) // 第 2 步多选两段式
+  await page.locator('#p-body .bt[data-tile]:not([disabled])').first().click() // 原形块（居首）= 本题正确答案
+  await page.click('#p-submit')
+  await check('点选拼出正确答案提交通过（解析出现）', await page.isVisible('#p-body .explain .tag.kp'))
+  practiceDone += 1 // 今日练动态计数：本节又答完一题（8.8 首页断言按此核对）
+  await page.click('[data-view="view-settings"]') // 恢复全范围，后续测验组卷不受影响
+  await page.click('#scope-all')
+  await check('全选恢复 27 / 27', await page.isVisible('#scope-summary:has-text("27 / 27 个考点")'))
+
   // 8.5 测验闭环（08 票）：锁定 → 实时已答 → 门禁 → 计时起停/冻结 → 交卷出分 → 解锁
   await page.click('[data-view="view-quiz"]')
   await check('测验页显示开始入口', await page.isVisible('#q-start'))
@@ -323,6 +370,7 @@ try {
   await page.click('#q-start')
   await check('卷面题卡出现（连续作答）', await page.isVisible('#q-body .quiz-card'))
   await check('作答期无考点标签', !(await page.isVisible('#q-body .tag.kp')))
+  await check('测验卷面无拼装区（纯打字不变）', (await page.locator('#q-body .build-zone, #q-body .bt[data-tile]').count()) === 0)
   await check('测验中速查表按钮置灰', await page.locator('#btn-cheat-top').isDisabled())
   await check('锁定标签可见', await page.isVisible('#q-lock:has-text("锁定")'))
   await check('建议用时提示出现', await page.isVisible('#q-suggest:has-text("建议用时")'))
@@ -558,4 +606,5 @@ try {
 }
 
 console.log(`[smoke] ${passed} 通过 / ${failures.length} 失败`)
+for (const f of failures) console.error(`[smoke] 失败项: ${f}`)
 process.exit(failures.length > 0 ? 1 : 0)

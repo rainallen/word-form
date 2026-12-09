@@ -4,10 +4,13 @@
  * 抽题本票为全范围简单随机（正式一轮制在 07 票）。
  */
 import type { Pos, QuestionRecord, WrongType } from '../data/types'
-import { POS } from '../data'
+import type { BuildTile } from '../data/tiles'
+import { POS, TILE_SETS } from '../data'
 import { canonicalForm } from './normalize'
+import { applyTile } from './tilebuild'
 import { profileKey, readDoc, writeDoc } from './persistence'
 import type {
+  BuildVm,
   ExplainVm,
   PickVm,
   PracticeQuestionVm,
@@ -48,6 +51,8 @@ export interface QuestionProgress {
   /** 全部判错提交（归因逐次记录，错因计数按类累计） */
   fills: FillAttempt[]
   lastFill: string
+  /** 第 3 步拼装块序列（下标指向 buildTilesOf 的块表；04 票，点选追加、⌫/清空收敛） */
+  buildSeq: number[]
   expanded: Record<1 | 2 | 3, boolean>
   /** 「标成分」开关（主动求助）：开启后题面句按成分着色（06 票） */
   marked: boolean
@@ -65,6 +70,7 @@ export function freshProgress(pointOptions: readonly string[], rng: Rng): Questi
     pointOrder: shuffle(pointOptions, rng),
     fills: [],
     lastFill: '',
+    buildSeq: [],
     expanded: { 1: false, 2: false, 3: false },
     marked: false,
   }
@@ -296,6 +302,18 @@ function pointLabel(q: QuestionRecord): string {
 /** chip 锁定档：'all' = done 重看全禁用；'missed' = 只禁错选（第 1 步单选点选即判）；'none' = 全可点（第 2 步多选，取消错项改选重交） */
 type PickLock = 'all' | 'missed' | 'none'
 
+/** 第 3 步拼装块表：原形块居首 + 所给词词性的固定全量集合（静态单源，不裁剪不排序） */
+export function buildTilesOf(q: QuestionRecord): readonly BuildTile[] {
+  return [{ kind: 'word', text: canonicalForm(q.given) }, ...TILE_SETS[q.pos]]
+}
+
+/** 把已拼块序列折算成串（点选时逐块校验过可接、追加/退格只动末尾，前缀不变性保证全程可折算） */
+export function foldBuild(seq: readonly number[], tiles: readonly BuildTile[]): string {
+  let s = ''
+  for (const i of seq) s = applyTile(s, tiles[i]!) ?? s
+  return s
+}
+
 function pickStates(
   options: readonly string[],
   marks: { picked?: readonly string[]; missed?: readonly string[]; on?: readonly string[]; lock: PickLock },
@@ -311,6 +329,17 @@ function pickStates(
   })
 }
 
+/** 第 3 步拼装区视图：块表单源 + 已折算串 + 逐块可接性（disabled）——作答中才有 */
+function buildVmOf(q: QuestionRecord, prog: QuestionProgress): BuildVm {
+  const tiles = buildTilesOf(q)
+  const built = foldBuild(prog.buildSeq, tiles)
+  return {
+    tiles: tiles.map((t) => ({ kind: t.kind, text: t.text, disabled: applyTile(built, t) === null })),
+    built,
+    canBackspace: prog.buildSeq.length > 0,
+  }
+}
+
 function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): StepVm {
   const done = prog.resolved || step < prog.stage
   const state: StepVm['state'] = done ? 'done' : step === prog.stage ? 'active' : 'ghost'
@@ -320,6 +349,7 @@ function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): Ste
     name: STEP_NAMES[step],
     state,
     expanded: prog.expanded[step],
+    build: step === 3 && !done ? buildVmOf(q, prog) : null,
     intercept:
       step === 1 && prog.posWrongPicks.length > 0
         ? { wrongPick: prog.posWrongPicks[prog.posWrongPicks.length - 1]!, why: q.icptWhy }

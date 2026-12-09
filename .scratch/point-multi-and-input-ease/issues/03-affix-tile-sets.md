@@ -4,7 +4,9 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
+
+> Status 行补翻（2026-12-09，04 票收尾时发现 03 会话合码勾票但漏翻此行；内容以勾选与 Comments 为准）。
 
 - [x] 块集合按词性分组、单源导出供跨层消费（壳只消费不复制）
 - [x] 校验器断言：全部 50 题答案可由所给词 + 所属词性集合的块拼出（含多词答案 are playing、to catch）；拼不出的坏题被拒（专测）

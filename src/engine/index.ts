@@ -35,7 +35,9 @@ import {
 } from './settings'
 import {
   bumpDaily,
+  buildTilesOf,
   commitResolution,
+  foldBuild,
   freshProgress,
   gradeFill,
   isCleanPass,
@@ -50,6 +52,7 @@ import {
 } from './practice'
 import { drawRound, loadRound, markDone, saveRound } from './round'
 import { commitGroup, loadRecent, markEver, saveRecent } from './recent'
+import { applyTile } from './tilebuild'
 import { assembleQuiz, commitQuizWrongs, gradeQuiz, isAnswered, quizVm, type QuizSession, type QuizWrong } from './quiz'
 import { isRedoEligible, pickRedoServing, wrongbookVm } from './wrongbook'
 import { PROFILES_KEY, SCHEMA_VERSION, legacyKeys } from './persistence'
@@ -74,6 +77,8 @@ export type {
   Clock,
   Rng,
   AppVm,
+  BuildTileVm,
+  BuildVm,
   OnboardingVm,
   ProfileCardVm,
   ProfileInput,
@@ -545,6 +550,36 @@ export function createEngine(deps: EngineDeps): Engine {
       } else {
         gate.prog.fills.push({ attempt: result.attempt, ...result.attribution })
       }
+      return buildVm({ ok: true })
+    },
+    tapBuildTile(index) {
+      const gate = stepGate(3, '现在不在第 3 步')
+      if ('vm' in gate) return gate.vm
+      const q = session!.queue[session!.idx]!
+      const tiles = buildTilesOf(q)
+      if (!Number.isInteger(index) || index < 0 || index >= tiles.length) return reject('没有这个块')
+      const built = foldBuild(gate.prog.buildSeq, tiles)
+      const next = applyTile(built, tiles[index]!)
+      if (next === null) return reject('这个块现在接不上')
+      gate.prog.buildSeq = [...gate.prog.buildSeq, index]
+      gate.prog.lastFill = next // 拼装同步输入草稿：输入框恢复值单源（与打字共用）
+      return buildVm({ ok: true })
+    },
+    backspaceBuild() {
+      const gate = stepGate(3, '现在不在第 3 步')
+      if ('vm' in gate) return gate.vm
+      const prog = gate.prog
+      if (prog.buildSeq.length === 0) return reject('还没有可退的块')
+      prog.buildSeq = prog.buildSeq.slice(0, -1)
+      prog.lastFill = foldBuild(prog.buildSeq, buildTilesOf(session!.queue[session!.idx]!)) // 清到零块即清草稿
+      return buildVm({ ok: true })
+    },
+    clearBuild() {
+      const gate = stepGate(3, '现在不在第 3 步')
+      if ('vm' in gate) return gate.vm
+      if (gate.prog.buildSeq.length === 0) return reject('还没有可拼的块')
+      gate.prog.buildSeq = []
+      gate.prog.lastFill = '' // 清空重拼：草稿一并清空
       return buildVm({ ok: true })
     },
     revealAnswer() {

@@ -58,8 +58,9 @@ function mergeSuffix(stem: string, tile: Extract<BuildTile, { kind: 'suffix' }>)
  * - word / func：自成一词（串非空则空格分隔）——to catch、are playing、of china；
  * - suffix：合并进末词（串为空则无处可挂）；
  * - prefix：拼到串首（串为空则无处可拼）。
+ * 04 票消费接缝：拼装区命令（追加/禁用判定）与「可拼出」断言共用这一份折算语义。
  */
-function applyTile(s: string, tile: BuildTile): string | null {
+export function applyTile(s: string, tile: BuildTile): string | null {
   switch (tile.kind) {
     case 'word':
     case 'func': {
