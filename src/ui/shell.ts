@@ -271,10 +271,11 @@ function wrongboxHtml(w: { attempt: string; type: string; rule: string }): strin
     <button class="btn mini" id="p-reveal">直接看解析（记为错）</button></div>`
 }
 
-/** 选项（第 1 步 .chip 行内 / 第 2 步 .opt 列表）：locked = 已完成步骤的重看（全部禁用、正确项标出） */
-function pickHtml(p: { label: string; state: string }, kind: 'pos' | 'point', locked: boolean): string {
-  const disabled = locked || p.state === 'missed'
-  const cls = `${kind === 'pos' ? 'chip' : 'opt'} ${p.state}`
+/** 选项（第 1 步 .chip 行内 / 第 2 步 .opt 列表）：locked = 已完成步骤的重看（全部禁用、判分集合标出）。
+ *  第 1 步错选 chip 禁用（单选点选即判）；第 2 步错选 opt 不禁用——多选要能取消错项改选重交（02 票）。 */
+function pickHtml(p: { label: string; state: string; on: boolean }, kind: 'pos' | 'point', locked: boolean): string {
+  const disabled = locked || (kind === 'pos' && p.state === 'missed')
+  const cls = `${kind === 'pos' ? 'chip' : 'opt'} ${p.state}${p.on ? ' on' : ''}`
   const attr = kind === 'pos' ? `data-pos="${esc(p.label)}"` : `data-point="${esc(p.label)}"`
   return `<button type="button" class="${cls}" ${attr}${disabled ? ' disabled' : ''}>${esc(p.label)}</button>`
 }
@@ -299,8 +300,12 @@ function stepHtml(s: StepVm, ctx: SentenceCtx): string {
     }
     if (s.step === 2) {
       return `<div class="step-panel unfold">
-        <div class="step-label">${label} <span class="hint-where">—— 你依据哪条线索？</span></div>
+        <div class="step-label">${label} <span class="hint-where">—— 可点选多项，按「确定」提交判分</span></div>
         <div class="optlist">${s.picks!.map((p) => pickHtml(p, 'point', false)).join('')}</div>
+        <div class="fillrow point-confirm">
+          <button type="button" class="btn primary" id="p-confirm">确定</button>
+          <span class="note">空格里叠加了几种变化就选几项——只要不含没参与变化的选项就算对</span>
+        </div>
         ${s.hint ? hintHtml(s.hint) : ''}
       </div>`
     }
@@ -951,7 +956,11 @@ export function initShell(engine: Engine): void {
     }
     const opt = target.closest<HTMLButtonElement>(".opt[data-point]")
     if (opt && !opt.disabled) {
-      applyVm(engine.pickPoint(opt.dataset.point!))
+      applyVm(engine.togglePoint(opt.dataset.point!)) // 多选暂存（增/减），判分在「确定」
+      return
+    }
+    if (target.closest('#p-confirm')) {
+      applyVm(engine.submitPoints())
     }
   })
   pBody.addEventListener('keydown', (e) => {

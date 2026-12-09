@@ -79,7 +79,8 @@ function runGroup(engine: Engine, bank: Bank, tempPoint?: string): { ids: string
     const rec = bank.questions.find((b) => b.pre === vm.practice!.question!.pre)!
     ids.push(rec.id)
     engine.pickPos(rec.pos)
-    engine.pickPoint(rec.point)
+    engine.togglePoint(rec.point)
+    engine.submitPoints()
     vm = engine.submitFill(rec.answer)
     vm = engine.nextQuestion()
   }
@@ -113,7 +114,8 @@ describe('本轮已做（做完即记，按档案持久化）', () => {
         const rec = bank.questions.find((b) => b.pre === vm.practice!.question!.pre)!
         part.push(rec.id)
         e1.pickPos(rec.pos)
-        e1.pickPoint(rec.point)
+        e1.togglePoint(rec.point)
+        e1.submitPoints()
         vm = e1.submitFill(rec.answer)
         vm = e1.nextQuestion()
       }
@@ -132,7 +134,8 @@ describe('本轮已做（做完即记，按档案持久化）', () => {
     const vm = engine.startPractice()
     const rec = bank.questions.find((b) => b.pre === vm.practice!.question!.pre)!
     engine.pickPos(rec.pos)
-    engine.pickPoint(rec.point)
+    engine.togglePoint(rec.point)
+    engine.submitPoints()
     engine.submitFill('zzz')
     engine.revealAnswer()
     expect(roundDone(storage)).toContain(rec.id)
@@ -251,7 +254,8 @@ describe('临时范围（错题本「只练这个考点」发起；会话级覆�
         const rec = bank.questions.find((b) => b.pre === cur.practice!.question!.pre)!
         expect(rec.point).toBe('比较级')
         engine.pickPos(rec.pos)
-        engine.pickPoint(rec.point)
+        engine.togglePoint(rec.point)
+    engine.submitPoints()
         cur = engine.submitFill(rec.answer)
         cur = engine.nextQuestion()
       }
@@ -271,7 +275,8 @@ describe('临时范围（错题本「只练这个考点」发起；会话级覆�
     expect(vm.ok).toBe(true) // 临时范围不受设置页空范围影响
     const rec = bank.questions.find((b) => b.pre === vm.practice!.question!.pre)!
     engine.pickPos(rec.pos)
-    engine.pickPoint(rec.point)
+    engine.togglePoint(rec.point)
+    engine.submitPoints()
     engine.submitFill(rec.answer)
     expect(roundDone(storage)).toContain(rec.id)
     expect(JSON.parse(storage.get('wt.p1.settings')!).data.scope).toEqual([]) // 长期范围仍是空

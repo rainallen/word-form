@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { fixedClock, memoryStorage, seededRng } from './helpers/doubles'
 import { createEngine } from '../src/engine'
 import type { Engine } from '../src/engine'
+import { SEED_BANK } from '../src/data'
 import type { Bank, Pos, QuestionRecord } from '../src/data'
 import type { MemoryStorage } from './helpers/doubles'
 
@@ -39,6 +40,27 @@ const T1: QuestionRecord = {
   ],
   hard: false,
   difficulty: '基础',
+}
+
+/**
+ * 手工题三（02 票 point-multi）：副考点标注题，形状对齐题库 poss1（child → children's）。
+ * 判分集合 = { 主考点「所有格 · 's/of」} ∪ { 副考点「单复数（不规则）」}，其余两项为未标注项。
+ */
+const T3: QuestionRecord = {
+  ...T1,
+  id: 't3',
+  pre: "It's ",
+  post: ' Day.',
+  given: 'child',
+  pos: '名词',
+  point: "所有格 · 's/of",
+  subPoints: ['单复数（不规则）'],
+  pointOptions: ["所有格 · 's/of", '单复数（规则）', '单复数（不规则）', '不可数名词'],
+  answer: "children's",
+  wrong: {},
+  clues: ['CLUE-3-1'],
+  cheatRefs: [{ g: '名词', rows: [0] }],
+  hard: false,
 }
 
 /** 手工题二：与 T1 不同考点/词性，供组题推进与小结断言；图解档难题（解析默认带成分图解） */
@@ -81,6 +103,13 @@ const SOLO_BANK: Bank = { ...TEST_BANK, questions: [T1] }
 
 /** 单题库（图解档难题）：解析组装的 hard 分支测试用（当前题恒为 T2） */
 const SOLO_HARD_BANK: Bank = { ...TEST_BANK, questions: [T2] }
+
+/** 单题库（副考点标注题）：多选判分测试用（当前题恒为 T3） */
+const SOLO_CROSS_BANK: Bank = {
+  questions: [T3],
+  cheat: [],
+  scope: [{ g: '所有格', leaves: ["所有格 · 's/of"] }],
+}
 
 function newEngine(storage: MemoryStorage, bank: Bank = TEST_BANK): Engine {
   return createEngine({ storage, clock: fixedClock(T0), rng: seededRng(20261206), bank })
@@ -169,11 +198,18 @@ function wrongPosOf(q: QuestionRecord): Pos {
   return all.find((p) => p !== q.pos)!
 }
 
-/** 单题库下走到第 3 步（当前题恒为 T1；两处 describe 共用） */
-function toStage3(engine: Engine): QuestionRecord {
+/** 单题库下走到第 2 步（当前题恒为 T1；第 1 步点对即进） */
+function toStage2(engine: Engine): QuestionRecord {
   const rec = currentRecord(engine.startPractice(), SOLO_BANK)
   engine.pickPos(rec.pos)
-  engine.pickPoint(rec.point)
+  return rec
+}
+
+/** 单题库下走到第 3 步（当前题恒为 T1；两处 describe 共用） */
+function toStage3(engine: Engine): QuestionRecord {
+  const rec = toStage2(engine)
+  engine.togglePoint(rec.point)
+  engine.submitPoints()
   return rec
 }
 
@@ -234,38 +270,196 @@ describe('第 1 步 · 判词性', () => {
   })
 })
 
-describe('第 2 步 · 选考点', () => {
-  it('错选出文字线索并记拦截，停在第 2 步；线索只在错选后出现', () => {
-    const { engine } = entered()
-    const rec = currentRecord(engine.startPractice())
-    engine.pickPos(rec.pos)
-    const wrongOpt = rec.pointOptions.find((o) => o !== rec.point)!
+describe('第 2 步 · 选考点多选与宽容判对（02 票 point-multi）', () => {
+  /** 副考点标注题走到第 2 步（当前题恒为 T3；点对词性即进） */
+  function crossStage2(engine: Engine) {
+    engine.startPractice()
+    engine.pickPos(T3.pos)
+  }
 
-    const vm = engine.pickPoint(wrongOpt)
+  it('chips 可反复增减不判分：点选入集合（on 态）、重点取消；不记账、不出线索、停在第 2 步', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+
+    const vm = engine.togglePoint('单复数（规则）')
     expect(vm.ok).toBe(true)
     const q = vm.practice!.question!
     expect(q.stage).toBe(2)
-    expect(q.intercepts).toBe(1)
+    expect(q.intercepts).toBe(0)
     const s2 = q.steps[1]
-    expect(s2.state).toBe('active')
-    expect(s2.hint).toBe(rec.pointHint)
-    expect(s2.picks!.find((p) => p.label === wrongOpt)!.state).toBe('missed')
-    expect(s2.picks!.find((p) => p.label === rec.point)!.state).toBe('idle')
+    expect(s2.hint).toBeNull() // 线索只在错选提交后出现，点选本身不触发
+    expect(s2.picks!.find((p) => p.label === '单复数（规则）')!).toEqual({ label: '单复数（规则）', state: 'idle', on: true })
+    expect(s2.picks!.every((p) => p.state === 'idle')).toBe(true) // 作答期绝不标出主/副考点
+
+    const vm2 = engine.togglePoint('单复数（规则）')
+    expect(vm2.practice!.question!.steps[1].picks!.find((p) => p.label === '单复数（规则）')!.on).toBe(false)
   })
 
-  it('对选进第 3 步：第 2 步小结收敛、第 3 步为填空作答面板', () => {
-    const { engine } = entered()
-    const rec = currentRecord(engine.startPractice())
-    engine.pickPos(rec.pos)
-    const vm = engine.pickPoint(rec.point)
+  it('只选主考点按「确定」通过：进第 3 步，第 2 步小结点名主考点', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    engine.togglePoint(T3.point)
+    const vm = engine.submitPoints()
+    expect(vm.ok).toBe(true)
     const q = vm.practice!.question!
     expect(q.stage).toBe(3)
-    expect(q.steps[1].summary).toEqual({ ok: true, text: `考点：${rec.point}` })
-    const s3 = q.steps[2]
-    expect(s3.state).toBe('active')
-    expect(s3.picks).toBeNull()
-    expect(s3.lastFill).toBeNull()
-    expect(s3.fillWrong).toBeNull()
+    expect(q.intercepts).toBe(0)
+    // 小结括注副考点属题目标注，与学生选没选副考点无关
+    expect(q.steps[1].summary).toEqual({ ok: true, text: `考点：${T3.point}（副：单复数（不规则））` })
+  })
+
+  it('主 + 副都选同样通过（宽容判对：副考点选不选都过）', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    engine.togglePoint(T3.point)
+    engine.togglePoint(T3.subPoints![0]!)
+    const vm = engine.submitPoints()
+    expect(vm.ok).toBe(true)
+    expect(vm.practice!.question!.stage).toBe(3)
+    expect(vm.practice!.question!.steps[1].summary).toEqual({
+      ok: true,
+      text: `考点：${T3.point}（副：单复数（不规则））`,
+    })
+  })
+
+  it('含未标注项按「确定」不过：每个未标注项各记一次「考点判错」，已选集合保留、pointHint 出现', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    engine.togglePoint(T3.point)
+    engine.togglePoint('单复数（规则）')
+    engine.togglePoint('不可数名词')
+
+    const vm = engine.submitPoints()
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.stage).toBe(2) // 停在第 2 步
+    expect(q.intercepts).toBe(2) // 按项记账：两个未标注项各一次
+    expect(q.railNote).toContain('拦截 2 次')
+    const s2 = q.steps[1]
+    expect(s2.hint).toBe(T3.pointHint)
+    // 已选集合保留（可改选重交），错选项标 missed 但仍可点（取消重选）
+    expect(s2.picks!.find((p) => p.label === T3.point)!.on).toBe(true)
+    expect(s2.picks!.find((p) => p.label === '单复数（规则）')!).toEqual({
+      label: '单复数（规则）',
+      state: 'missed',
+      on: true,
+    })
+  })
+
+  it('改选重交可通过：取消未标注项、补上主考点后确定过关；此前记账不抹（口径与第 1 步连错连记同粒度）', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    engine.togglePoint('单复数（规则）')
+    engine.submitPoints() // 只选未标注项：拦截 + 记账 1 次
+    engine.togglePoint('单复数（规则）') // 取消错项
+    engine.togglePoint(T3.point) // 补主考点
+    const vm = engine.submitPoints()
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.stage).toBe(3)
+    expect(q.intercepts).toBe(1) // 记账保留
+    expect(q.steps[1].summary).toEqual({
+      ok: false,
+      text: `选了单复数（规则） → 正确：${T3.point}（副：单复数（不规则））`,
+    })
+  })
+
+  it('只选副考点（漏主考点）不过：无未标注项不记账，但 pointHint 出现、已选保留', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    engine.togglePoint(T3.subPoints![0]!)
+    const vm = engine.submitPoints()
+    expect(vm.ok).toBe(true)
+    const q = vm.practice!.question!
+    expect(q.stage).toBe(2)
+    expect(q.intercepts).toBe(0) // 副考点是标注项，不记「考点判错」
+    expect(q.steps[1].hint).toBe(T3.pointHint) // 但提交被拦，文字线索照出
+    expect(q.steps[1].picks!.find((p) => p.label === T3.subPoints![0])!.on).toBe(true)
+  })
+
+  it('未选任何项按「确定」被拒绝且不算一次提交', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    const vm = engine.submitPoints()
+    expect(vm.ok).toBe(false)
+    expect(vm.notice).toContain('先选一个考点')
+    const q = vm.practice!.question!
+    expect(q.stage).toBe(2)
+    expect(q.steps[1].hint).toBeNull() // 拒绝不是拦截：不出线索
+    expect(q.intercepts).toBe(0)
+  })
+
+  it('点不在选项里的考点被拒绝（脏输入不入暂存集合）', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    const vm = engine.togglePoint('不存在的考点')
+    expect(vm.ok).toBe(false)
+    expect(vm.practice!.question!.steps[1].picks!.every((p) => !p.on)).toBe(true)
+  })
+
+  it('没标副考点的题同样可多选：选两项必含未标注项 → 拦截记账', () => {
+    const { engine } = entered(SOLO_BANK) // T1 无副考点标注
+    const rec = toStage2(engine)
+    engine.togglePoint(rec.point)
+    engine.togglePoint(rec.pointOptions.find((o) => o !== rec.point)!)
+    const vm = engine.submitPoints()
+    const q = vm.practice!.question!
+    expect(q.stage).toBe(2)
+    expect(q.intercepts).toBe(1)
+    expect(q.steps[1].hint).toBe(rec.pointHint)
+  })
+
+  it('泄底专测：resolved 前的作答期只标记错项，主考点与副考点绝不标出（拦截后也不标）', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    // 作答期（尚无提交）：选项全 idle、无线索、无答案、无解析
+    const pristine = engine.togglePoint('单复数（规则）').practice!.question!
+    expect(pristine.steps[1].picks!.every((p) => p.state === 'idle')).toBe(true)
+    expect(pristine.steps[1].hint).toBeNull()
+    expect(pristine.answer).toBeNull()
+    expect(pristine.explain).toBeNull()
+    // 拦截发生后：只有记过账的未标注项标 missed，主/副考点仍是 idle
+    const blocked = engine.submitPoints().practice!.question!
+    const s2 = blocked.steps[1]
+    expect(s2.picks!.find((p) => p.label === T3.point)!.state).toBe('idle')
+    expect(s2.picks!.find((p) => p.label === T3.subPoints![0])!.state).toBe('idle')
+    expect(s2.picks!.find((p) => p.label === '单复数（规则）')!.state).toBe('missed')
+  })
+
+  it('done 小结与解析在主考点后括注副考点；无标注题不加括注', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    engine.togglePoint(T3.point)
+    engine.submitPoints()
+    const vm = engine.submitFill(T3.answer)
+    const e = vm.practice!.question!.explain!
+    expect(e.point).toBe(`${T3.point}（副：单复数（不规则））`) // 讲解时才点名，含括注
+    expect(e.causeLine).toBe('词性判错 ×0 · 考点判错 ×0 · 形式/拼写错 ×0')
+
+    const plain = entered(SOLO_BANK) // T1 无副考点
+    const rec = toStage3(plain.engine)
+    const vm2 = plain.engine.submitFill(rec.answer)
+    expect(vm2.practice!.question!.explain!.point).toBe(rec.point) // 无标注：就是主考点
+  })
+
+  it('归因口径不动：错题本分组 / 学情报告薄弱考点与错因分布 / 待重做仍按主考点（专测）', () => {
+    const { engine } = entered(SOLO_CROSS_BANK)
+    crossStage2(engine)
+    engine.togglePoint('单复数（规则）')
+    engine.submitPoints() // 考点判错 ×1（按未标注项记账）
+    engine.togglePoint('单复数（规则）')
+    engine.togglePoint(T3.point)
+    engine.submitPoints() // 改选重交通过
+    engine.submitFill('zzz') // 形式错 ×1
+    engine.revealAnswer() // flawed 落档
+    const vm = engine.startPractice() // 任意命令的返回都携带 wrongbook / report
+    // 错题本按主考点分组（副考点不开组）；待重做条目落本题
+    expect(vm.wrongbook!.groups.map((g) => g.point)).toEqual([T3.point])
+    expect(vm.wrongbook!.queue.map((r) => r.qid)).toEqual([T3.id])
+    // 学情报告薄弱考点按主考点出行；错因分布「考点判错」按记账次数计数
+    expect(vm.report!.points.map((p) => p.point)).toEqual([T3.point])
+    const cause = vm.report!.causes.find((c) => c.label === '考点判错')!
+    expect(cause.count).toBe(1)
   })
 })
 
@@ -355,10 +549,11 @@ describe('词性拦截卡完整形态（06 票：着色图 + 判定依据；记�
 })
 
 describe('状态机守卫（非法命令不改状态）', () => {
-  it('不在对应步骤的作答命令被拒绝：第 1 步时选考点/提交填空、第 2 步时判词性', () => {
+  it('不在对应步骤的作答命令被拒绝：第 1 步时点选/确定考点、提交填空，第 2 步时判词性', () => {
     const { engine } = entered()
     const rec = currentRecord(engine.startPractice())
-    expect(engine.pickPoint(rec.point).ok).toBe(false)
+    expect(engine.togglePoint(rec.point).ok).toBe(false)
+    expect(engine.submitPoints().ok).toBe(false)
     expect(engine.submitFill('x').ok).toBe(false)
     engine.pickPos(rec.pos)
     expect(engine.pickPos(rec.pos).ok).toBe(false)
@@ -525,8 +720,11 @@ describe('揭示与记档（错题本 / 待重做 / 错因四类按档案持久�
     engine.pickPos(wrong[0])
     engine.pickPos(wrong[1])
     engine.pickPos(rec.pos)
-    engine.pickPoint(rec.pointOptions.find((o) => o !== rec.point)!)
-    engine.pickPoint(rec.point)
+    engine.togglePoint(rec.pointOptions.find((o) => o !== rec.point)!)
+    engine.submitPoints() // 含未标注项：记 考点判错 ×1
+    engine.togglePoint(rec.pointOptions.find((o) => o !== rec.point)!) // 取消错项
+    engine.togglePoint(rec.point)
+    engine.submitPoints() // 改选重交通过
     engine.submitFill('much carefully') // 形式错（映射）
     engine.submitFill('more carefulli') // 拼写错（映射）
     const vm = engine.revealAnswer()
@@ -549,7 +747,8 @@ describe('揭示与记档（错题本 / 待重做 / 错因四类按档案持久�
     engine2.selectProfile('p1')
     const rec = currentRecord(engine2.startPractice(), SOLO_BANK)
     engine2.pickPos(rec.pos)
-    engine2.pickPoint(rec.point)
+    engine2.togglePoint(rec.point)
+    engine2.submitPoints()
     engine2.submitFill('zzz')
     engine2.revealAnswer()
 
@@ -569,13 +768,6 @@ describe('揭示与记档（错题本 / 待重做 / 错因四类按档案持久�
 })
 
 describe('展开重看与组推进（组末小结 / 再来一组）', () => {
-  /** 走到第 2 步（第 1 步已收敛，可展开重看） */
-  function toStage2(engine: Engine) {
-    const rec = currentRecord(engine.startPractice(), SOLO_BANK)
-    engine.pickPos(rec.pos)
-    return rec
-  }
-
   it('已完成步骤可展开重看：toggle 只切换该步', () => {
     const { engine } = entered(SOLO_BANK)
     toStage2(engine)
@@ -590,7 +782,8 @@ describe('展开重看与组推进（组末小结 / 再来一组）', () => {
     const { engine } = entered()
     const rec1 = currentRecord(engine.startPractice())
     engine.pickPos(rec1.pos)
-    engine.pickPoint(rec1.point)
+    engine.togglePoint(rec1.point)
+    engine.submitPoints()
     engine.submitFill(rec1.answer)
     const vm = engine.nextQuestion()
     expect(vm.ok).toBe(true)
@@ -608,13 +801,15 @@ describe('展开重看与组推进（组末小结 / 再来一组）', () => {
     // 第 1 题：一次过关
     const rec1 = currentRecord(engine.startPractice())
     engine.pickPos(rec1.pos)
-    engine.pickPoint(rec1.point)
+    engine.togglePoint(rec1.point)
+    engine.submitPoints()
     expect(engine.submitFill(rec1.answer).practice!.question!.nextLabel).toBe('下一题')
     engine.nextQuestion()
     // 第 2 题（末题）：中途错最终对 → 记错；末题的推进按钮是「本组小结」
     const rec2 = TEST_BANK.questions.find((b) => b.id !== rec1.id)!
     engine.pickPos(rec2.pos)
-    engine.pickPoint(rec2.point)
+    engine.togglePoint(rec2.point)
+    engine.submitPoints()
     engine.submitFill('zzz')
     expect(engine.submitFill(rec2.answer).practice!.question!.nextLabel).toBe('本组小结')
 
@@ -656,7 +851,8 @@ describe('抽题不变量与作废', () => {
       const rec = bank.questions.find((b) => b.pre === vm.practice!.question!.pre)!
       ids.push(rec.id)
       engine.pickPos(rec.pos)
-      engine.pickPoint(rec.point)
+      engine.togglePoint(rec.point)
+      engine.submitPoints()
       engine.submitFill('zzz')
       vm = engine.revealAnswer()
       vm = engine.nextQuestion()
@@ -715,7 +911,8 @@ describe('解析组装（06 票：考点讲解时才点名 + 图解/线索分档
     const { engine } = entered(SOLO_HARD_BANK)
     const rec = currentRecord(engine.startPractice(), SOLO_HARD_BANK)
     engine.pickPos(rec.pos)
-    engine.pickPoint(rec.point)
+    engine.togglePoint(rec.point)
+    engine.submitPoints()
     const vm = engine.submitFill(rec.answer)
     const e = vm.practice!.question!.explain!
     expect(e.modeTag).toBe('图解档 · 成分分析')
@@ -752,6 +949,43 @@ describe('速查表浮层提示（05 票：答题期间只有全表）', () => {
   })
 })
 
+describe('poss1 真题纵切（种子题库唯一副考点标注题：child → children\'s）', () => {
+  it('临时范围锁定 poss1：只主过、主+副过、含未标注项拦且按项记账（真实标注驱动判分集合）', () => {
+    const storage = memoryStorage()
+    const engine = createEngine({ storage, clock: fixedClock(T0), rng: seededRng(7), bank: SEED_BANK })
+    engine.openApp()
+    engine.createProfile({ name: '小林', av: 0 })
+    engine.selectProfile('p1')
+    const poss1 = SEED_BANK.questions.find((q) => q.id === 'poss1')!
+
+    // 只选主考点「所有格 · 's/of」：通过
+    engine.startPractice(poss1.point)
+    engine.pickPos(poss1.pos)
+    engine.togglePoint(poss1.point)
+    expect(engine.submitPoints().practice!.question!.stage).toBe(3)
+
+    // 主 + 副都选：同样通过（宽容判对）
+    engine.startPractice(poss1.point)
+    engine.pickPos(poss1.pos)
+    engine.togglePoint(poss1.point)
+    engine.togglePoint(poss1.subPoints![0]!)
+    const vm2 = engine.submitPoints()
+    expect(vm2.practice!.question!.stage).toBe(3)
+    expect(vm2.practice!.question!.steps[1].summary!.text).toBe(`考点：${poss1.point}（副：${poss1.subPoints![0]}）`)
+
+    // 含未标注项「单复数（规则）」：拦在第 2 步、按项记账、出文字线索
+    engine.startPractice(poss1.point)
+    engine.pickPos(poss1.pos)
+    engine.togglePoint(poss1.point)
+    engine.togglePoint('单复数（规则）')
+    const vm3 = engine.submitPoints()
+    const q3 = vm3.practice!.question!
+    expect(q3.stage).toBe(2)
+    expect(q3.intercepts).toBe(1)
+    expect(q3.steps[1].hint).toBe(poss1.pointHint)
+  })
+})
+
 describe('考点显示序（开题洗牌，防「选第一个」猜对）', () => {
   it('选项恒为题库 pointOptions 的排列，且同题内跨命令稳定', () => {
     for (const seed of [3, 11, 88, 2027]) {
@@ -763,7 +997,8 @@ describe('考点显示序（开题洗牌，防「选第一个」猜对）', () =
       expect([...picks1.map((p) => p.label)].sort()).toEqual([...rec.pointOptions].sort())
 
       const wrong2 = rec.pointOptions.find((o) => o !== rec.point && o !== wrong1)!
-      const picks2 = engine.pickPoint(wrong2).practice!.question!.steps[1].picks!
+      engine.togglePoint(wrong2)
+      const picks2 = engine.submitPoints().practice!.question!.steps[1].picks!
       expect(picks2.map((p) => p.label)).toEqual(picks1.map((p) => p.label)) // 只在开题时洗一次
     }
   })

@@ -37,7 +37,12 @@ export interface QuestionProgress {
   /** 走了「直接看解析」 */
   revealed: boolean
   posWrongPicks: Pos[]
+  /** 第 2 步的未标注错选项累计（按项记账：每次被拦提交把其中每个未标注已选项记一次；口径与第 1 步连错连记同粒度） */
   pointWrongPicks: string[]
+  /** 第 2 步多选暂存集合（chips 点选增减，「确定」才判分；被拦后保留供改选重交） */
+  pointSelected: string[]
+  /** 第 2 步有过被拦的「确定」提交（文字线索出现的门——漏主考点而无未标注项的提交不记账，但线索仍要出） */
+  pointBlocked: boolean
   /** 考点选项的显示序（开题时经 rng 洗牌定死——题库存储序正确项恒居首，照抄即可被位置猜对） */
   pointOrder: string[]
   /** 全部判错提交（归因逐次记录，错因计数按类累计） */
@@ -55,6 +60,8 @@ export function freshProgress(pointOptions: readonly string[], rng: Rng): Questi
     revealed: false,
     posWrongPicks: [],
     pointWrongPicks: [],
+    pointSelected: [],
+    pointBlocked: false,
     pointOrder: shuffle(pointOptions, rng),
     fills: [],
     lastFill: '',
@@ -276,15 +283,24 @@ export function isCleanPass(prog: QuestionProgress): boolean {
 
 /* ---- 视图模型（引擎唯一出口形状；壳零派生计算） ---- */
 
+/** 判分集合 = { 主考点 } ∪ 副考点（宽容判对的「已标注」边界；01 票 schema 的消费点） */
+export function judgingSetOf(q: QuestionRecord): Set<string> {
+  return new Set([q.point, ...(q.subPoints ?? [])])
+}
+
+/** 讲解语境的考点点名：主考点，有副考点标注时后括注（done 小结与解析共用；作答期绝不出现） */
+export function pointLabel(q: QuestionRecord): string {
+  return q.subPoints?.length ? `${q.point}（副：${q.subPoints.join('、')}）` : q.point
+}
+
 function pickStates(
   options: readonly string[],
-  correct: string,
-  wrongPicks: readonly string[],
-  settled: boolean,
+  marks: { picked?: readonly string[]; missed?: readonly string[]; on?: readonly string[] },
 ): PickVm[] {
   return options.map((label) => ({
     label,
-    state: wrongPicks.includes(label) ? 'missed' : settled && label === correct ? 'picked' : 'idle',
+    state: marks.missed?.includes(label) ? 'missed' : marks.picked?.includes(label) ? 'picked' : 'idle',
+    on: marks.on?.includes(label) ?? false,
   }))
 }
 
@@ -301,7 +317,7 @@ function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): Ste
       step === 1 && prog.posWrongPicks.length > 0
         ? { wrongPick: prog.posWrongPicks[prog.posWrongPicks.length - 1]!, why: q.icptWhy }
         : null,
-    hint: step === 2 && prog.pointWrongPicks.length > 0 ? q.pointHint : null,
+    hint: step === 2 && prog.pointBlocked ? q.pointHint : null,
     lastFill: step === 3 && prog.lastFill ? prog.lastFill : null,
     fillWrong: step === 3 && prog.fills.length > 0 ? prog.fills[prog.fills.length - 1]! : null,
   }
@@ -314,9 +330,10 @@ function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): Ste
       summary: null,
       picks:
         step === 1
-          ? pickStates(POS, q.pos, prog.posWrongPicks, false)
+          ? pickStates(POS, { missed: prog.posWrongPicks })
           : step === 2
-            ? pickStates(prog.pointOrder, q.point, prog.pointWrongPicks, false)
+            ? // 作答期只标错项与暂存态，绝不标出主/副考点（泄底纪律）
+              pickStates(prog.pointOrder, { missed: prog.pointWrongPicks, on: prog.pointSelected })
             : null,
     }
   }
@@ -334,8 +351,8 @@ function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): Ste
             ok: prog.pointWrongPicks.length === 0,
             text:
               prog.pointWrongPicks.length === 0
-                ? `考点：${q.point}`
-                : `选了${prog.pointWrongPicks.join('、')} → 正确：${q.point}`,
+                ? `考点：${pointLabel(q)}`
+                : `选了${prog.pointWrongPicks.join('、')} → 正确：${pointLabel(q)}`,
             }
         : {
             ok: prog.fills.length === 0 && !prog.revealed,
@@ -349,9 +366,10 @@ function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): Ste
     summary,
     picks:
       step === 1
-        ? pickStates(POS, q.pos, prog.posWrongPicks, true)
+        ? pickStates(POS, { picked: [q.pos], missed: prog.posWrongPicks })
         : step === 2
-          ? pickStates(prog.pointOrder, q.point, prog.pointWrongPicks, true)
+          ? // done 重看标出整个判分集合（主 + 副都算定选）与记过账的错项
+            pickStates(prog.pointOrder, { picked: [...judgingSetOf(q)], missed: prog.pointWrongPicks })
           : null,
   }
 }
@@ -372,7 +390,7 @@ function explainVm(q: QuestionRecord, prog: QuestionProgress): ExplainVm {
   return {
     outcome,
     banner,
-    point: q.point,
+    point: pointLabel(q), // 主考点后括注副考点（讲解语境；归因统计仍按主考点）
     ...tier,
     clues: q.clues,
     cheatRefs: q.cheatRefs,

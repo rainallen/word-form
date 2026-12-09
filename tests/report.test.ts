@@ -120,14 +120,16 @@ function currentOf(vm: VmLike, bank: Bank): QuestionRecord {
 /** 一道题走「一次过关」最快路径 */
 function cleanPass(engine: Engine, rec: QuestionRecord): void {
   engine.pickPos(rec.pos)
-  engine.pickPoint(rec.point)
+  engine.togglePoint(rec.point)
+    engine.submitPoints()
   expect(engine.submitFill(rec.answer).practice!.question!.resolved).toBe(true)
 }
 
 /** 一道题走「判错后看解析」最快路径（resolved 记错） */
 function failByReveal(engine: Engine, rec: QuestionRecord): void {
   engine.pickPos(rec.pos)
-  engine.pickPoint(rec.point)
+  engine.togglePoint(rec.point)
+    engine.submitPoints()
   engine.submitFill('zzz')
   expect(engine.revealAnswer().practice!.question!.resolved).toBe(true)
 }
