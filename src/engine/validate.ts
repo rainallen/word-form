@@ -1,5 +1,6 @@
-import type { Bank, QuestionRecord } from '../data/types'
+import type { Bank, QuestionRecord, SurfaceChange } from '../data/types'
 import { POS } from '../data/pos'
+import { POINT_CHANGES } from '../data/point-changes'
 import { canonicalForm } from './normalize'
 
 /** 一条校验问题：码（机器可读，测试/工具用）+ 人读信息 + 涉及题目 */
@@ -39,10 +40,44 @@ const RATIO_TOLERANCE = 0.06 // 按占比给、不随题量缩放（50 题时相
  */
 const ICPT_CONCLUSION_RE = /(填|用|选)(形容词|副词|名词|动词|代词|数词)/
 
+/** 变化签名表按叶子索引（数据声明，消费侧一次构建；03 票「可拼出」断言复用同表） */
+const changeByLeaf = new Map(POINT_CHANGES.map((e) => [e.leaf, e.changes]))
+
+/** 施加一步表层变化；声明不适用（词尾不匹配 / 词干不在对照表）返回 null */
+function applyChange(form: string, change: SurfaceChange): string | null {
+  if ('keep' in change) return form
+  if ('word' in change) return `${change.word} ${form}`
+  if ('stem' in change) return change.stem[form] ?? null
+  if ('drop' in change) {
+    return form.endsWith(change.drop) ? form.slice(0, -change.drop.length) + change.add : null
+  }
+  return form + change.add
+}
+
+/** given 施加一组考点变化能产出的全部表层形式（任意施加顺序、每叶子任选一条声明） */
+function producibleForms(given: string, leaves: string[]): Set<string> {
+  const results = new Set<string>()
+  const walk = (form: string, remaining: string[]) => {
+    if (remaining.length === 0) {
+      results.add(form)
+      return
+    }
+    remaining.forEach((leaf, i) => {
+      for (const change of changeByLeaf.get(leaf) ?? []) {
+        const next = applyChange(form, change)
+        if (next !== null) walk(next, remaining.filter((_, j) => j !== i))
+      }
+    })
+  }
+  walk(canonicalForm(given), leaves)
+  return results
+}
+
 /**
  * 题库校验器（02 票）：后续扩题（12 号票）与一切抽题逻辑的守门员。
  * 校验范围树/速查表结构与逐题标注（point、pointOptions、wrong、cheatRefs、parts、
- * diagram、pos、difficulty、id）。坏数据的用例族见 tests/bank-validate.test.ts。
+ * diagram、pos、difficulty、id；01 票起含 subPoints 的仅产出交叉口径）。
+ * 坏数据的用例族见 tests/bank-validate.test.ts。
  */
 export function validateBank(bank: Bank): BankValidationReport {
   const issues: BankIssue[] = []
@@ -176,6 +211,44 @@ function validateQuestion(q: QuestionRecord, ctx: QuestionCtx): void {
   for (const o of opts) {
     if (o !== q.point && !leafOwner.has(o)) {
       at('question/pointoptions-non-leaf', `干扰项 "${o}" 不是范围树叶子`)
+    }
+  }
+
+  // 副考点（01 票）：判分集合 = { 主考点 } ∪ subPoints（消费在练习判分），仅产出交叉可标。
+  // ∈ pointOptions 即自动保证是真叶子（上面对 pointOptions 把过关），故这里不再查叶子。
+  const subs = q.subPoints ?? []
+  if (subs.length > 0) {
+    for (const sp of subs) {
+      if (!opts.includes(sp)) {
+        at('question/subpoint-not-in-options', `副考点 "${sp}" 不在 pointOptions 里（多选界面按它给选项）`)
+      }
+      if (sp === q.point) {
+        at('question/subpoint-equals-point', `副考点 "${sp}" 与主考点相同（主考点本就在判分集合里）`)
+      }
+    }
+    if (new Set(subs).size !== subs.length) {
+      at('question/subpoint-duplicate', '副考点彼此重复')
+    }
+    // 从严拒标：主/副任一叶子在变化签名表无条目即拒（首版覆盖 名词组/所有格两族/比较级最高级，扩表按需）
+    const uncovered = [q.point, ...subs].filter((leaf) => !changeByLeaf.has(leaf))
+    if (uncovered.length > 0) {
+      at(
+        'question/change-signature-missing',
+        `副考点标注涉及的变化签名表缺条目：${uncovered.join('、')}（首版仅支持名词组、所有格两族、比较级/最高级）`,
+      )
+    } else {
+      // 产出交叉判据 = 两条等式同时成立：
+      // ① answer ∉ apply{主}(given)——存在主考点解释不掉的残留（防「词缀恰好出现」的假阳性：
+      //    来自主考点自身变化的词缀不产生残留，标了也过不去）；
+      // ② answer ∈ apply{主∪副}(given)——主 + 副恰好解释全部差异（结构交叉在句面，解释不了空格）。
+      const answer = canonicalForm(q.answer)
+      const byMainOnly = producibleForms(q.given, [q.point])
+      if (byMainOnly.has(answer) || !producibleForms(q.given, [q.point, ...subs]).has(answer)) {
+        at(
+          'question/subpoint-not-crossing',
+          `副考点 [${subs.join('、')}] 不是产出交叉：对应变化未真实出现在 given "${q.given}" → answer "${q.answer}" 的差异中（结构交叉不标）`,
+        )
+      }
     }
   }
 

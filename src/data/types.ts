@@ -33,6 +33,26 @@ export interface ScopeGroup {
   leaves: string[]
 }
 
+/**
+ * 表层变化声明（变化签名表的条目元素，01 票）：given → answer 的一步词形变化。
+ * 纯数据——怎么施加（含不适用即失败）是引擎消费侧的事（src/engine/validate.ts）。
+ * 四种形态：词尾追加 / 去尾变形 / 不规则词干对照 / 多词产出，外加原形不变。
+ */
+export type SurfaceChange =
+  | { add: string } // 词尾追加词缀：child + 's
+  | { drop: string; add: string } // 去尾变形：family 去 y 加 ies
+  | { stem: Record<string, string> } // 不规则词干对照：child → children
+  | { word: string } // 多词产出（前置虚词）：China → of China
+  | { keep: true } // 原形不变：不可数名词 sugar → sugar
+
+/** 变化签名表条目：叶子考点 → 它可能产出的表层变化集合 */
+export interface PointChangeEntry {
+  /** 叶子考点名（范围树叶子，与 SCOPE 同一套命名） */
+  leaf: string
+  /** 该叶子可能产出的表层变化（任一条能施加即算该叶子可解释这步变化） */
+  changes: SurfaceChange[]
+}
+
 /** 相关速查条目引用：指向速查表真实组名与行号（0 起） */
 export interface CheatRef {
   g: string
@@ -73,6 +93,13 @@ export interface QuestionRecord {
   pos: Pos
   /** 考点 = 范围树叶子名 */
   point: string
+  /**
+   * 副考点（01 票）：交叉题中同样参与答案形式构成的第二考点。
+   * 判分集合 = { 主考点 } ∪ subPoints（消费在练习判分）；归因统计仍按主考点。
+   * 仅产出交叉可标——变化须真实出现在 given → answer 差异中（校验器按变化签名表机械把关）；
+   * 结构交叉（句面已给定的变化）不标。宽容判对下选不选副考点都过，无交叉题不填。
+   */
+  subPoints?: string[]
   /** 正确考点 + 3 个互异干扰项（均为真实叶子名） */
   pointOptions: string[]
   /** 考点选错的文字线索 */
