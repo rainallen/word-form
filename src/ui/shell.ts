@@ -657,14 +657,14 @@ function renderWrongbook(vm: AppVm): void {
 
 /* ---- 学情报告视图（14 票）：五节 + 备份与恢复，全部从 vm.report 渲染，壳不做派生计算 ---- */
 
-/** 题库导入校验报告（06 票）：阻断问题与形态提示分列；文案与分级全部出自引擎 vm */
+/** 题库导入校验报告（06 票）：头句与条目全部出自引擎 vm，壳只排列不拼装 */
 function bankImportReportHtml(r: BankImportVm): string {
   const blockers = r.blockers.map((b) => `<li>${esc(b)}</li>`).join('')
   const warnings = r.warnings.map((w) => `<li>${esc(w)}</li>`).join('')
   return `<div id="bank-import-report">
-    <p class="rep-line bad">校验未过——${r.blockers.length} 个问题必须先修复，这份文件没有导入（题库与学习状态未动）：</p>
+    <p class="rep-line bad">${esc(r.blockersLabel ?? '')}</p>
     <ul class="bank-issues">${blockers}</ul>
-    ${r.warnings.length > 0 ? `<p class="note">另有 ${r.warnings.length} 条形态提示（题数 / 配比 / 叶子覆盖，不阻断）：</p><ul class="bank-issues warn">${warnings}</ul>` : ''}
+    ${r.warningsLabel ? `<p class="note">${esc(r.warningsLabel)}</p><ul class="bank-issues warn">${warnings}</ul>` : ''}
   </div>`
 }
 

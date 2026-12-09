@@ -144,6 +144,9 @@ export const AVATAR_COLORS = 5
 /** 名字上限（对齐原型 maxlength=8；引擎是权威，壳只转发） */
 export const NAME_MAX = 8
 
+/** bank 级形态断言的口径短语（题数 / 配比 / 叶子覆盖）——降为提示的说明文案单源 */
+const BANK_SHAPE_NOTE = '题数 / 配比 / 叶子覆盖'
+
 /**
  * 创建领域引擎。构造只完成依赖注入、零副作用（不写 storage）；
  * 一切状态变化须经命令发生。题库默认种子题库，测试可注入（含坏题库）；
@@ -229,7 +232,7 @@ export function createEngine(deps: EngineDeps): Engine {
       sourceLabel: `当前生效：${imported ? '导入的题库' : '内置题库'} · ${bank.questions.length} 题`,
       warningsNote:
         warnings.length > 0
-          ? `导入的题库带 ${warnings.length} 条形态提示（题数 / 配比 / 叶子覆盖，不阻断）：${warnings.join('；')}`
+          ? `导入的题库带 ${warnings.length} 条形态提示（${BANK_SHAPE_NOTE}，不阻断）：${warnings.join('；')}`
           : null,
       restoreConfirm: imported
         ? {
@@ -807,26 +810,45 @@ export function createEngine(deps: EngineDeps): Engine {
         buildVm({ ok: false, notice, bankImport: report })
       const parsed = parseBankImport(text)
       if (typeof parsed === 'string') {
-        return fail({ blockers: [parsed], warnings: [], confirm: null }, parsed)
+        pendingImport = null // 任何被拦下的导入都作废早前暂存：不过不落库不留尾巴
+        return fail(
+          {
+            blockers: [parsed],
+            blockersLabel: '校验未过——这份文件读不出来，没有导入（题库与学习状态未动）：',
+            warnings: [],
+            warningsLabel: null,
+            confirm: null,
+          },
+          parsed,
+        )
       }
       const { blockers, warnings } = checkImportable(parsed)
       if (blockers.length > 0) {
-        pendingImport = null // 换一份文件重新来过：被拦下的导入绝不留在待确认里
+        pendingImport = null // 同上：换一份文件重新来过
         return fail(
-          { blockers, warnings, confirm: null },
+          {
+            blockers,
+            blockersLabel: `校验未过——${blockers.length} 个问题必须先修复，这份文件没有导入（题库与学习状态未动）：`,
+            warnings,
+            warningsLabel:
+              warnings.length > 0
+                ? `另有 ${warnings.length} 条形态提示（${BANK_SHAPE_NOTE}，不阻断）：`
+                : null,
+            confirm: null,
+          },
           `这份题库导入被拦下：${blockers.length} 个问题必须先修复（见下方校验报告）——题库与学习状态未动`,
         )
       }
       pendingImport = { text, bank: parsed }
       const warnNote =
-        warnings.length > 0
-          ? `，${warnings.length} 条形态提示（题数 / 配比 / 叶子覆盖——不阻断，个人题库可自由增删，导入后题库卡会常驻提示）`
-          : ''
+        warnings.length > 0 ? `，${warnings.length} 条形态提示（${BANK_SHAPE_NOTE}——不阻断，个人题库可自由增删，导入后题库卡会常驻提示）` : ''
       return buildVm({
         ok: true,
         bankImport: {
           blockers: [],
+          blockersLabel: null, // 通过即无报告头（壳按 blockers 非空才渲染报告区）
           warnings,
+          warningsLabel: null,
           confirm: {
             title: '导入这份题库？',
             body: `校验通过：${parsed.questions.length} 题${warnNote}。导入后应用优先使用这份题库（重新打开仍在）；档案、错题本、设置等学习状态不受影响；进行中的练习 / 测验进度会作废。`,

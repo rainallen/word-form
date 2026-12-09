@@ -350,7 +350,7 @@ export interface WrongbookGroupVm {
   weak: boolean
   rows: WrongRowVm[]
   /** 「只练这个考点」确认弹窗文案；确认后以临时范围开组（07 票 startPractice(tempPoint)） */
-  onlyThis: { title: string; body: string; ok: string }
+  onlyThis: ConfirmSpec
 }
 
 /** 按单词列表视图的行（同一所给词聚合：错过次数求和，考点/错因/日期取最近一次） */
@@ -447,7 +447,7 @@ export interface ReportVm {
     /** 备份内容与导入语义说明 */
     hint: string
     /** 导入前的确认弹窗文案（确认后才覆盖当前档案的学习状态） */
-    importConfirm: { title: string; body: string; ok: string }
+    importConfirm: ConfirmSpec
   }
 }
 
@@ -459,6 +459,13 @@ export interface ExportFileVm {
   content: string
 }
 
+/** 确认弹窗文案（引擎成文、壳照抄的通用形状：备份导入 / 题库导入 / 恢复内置 / 只练这个考点共用） */
+export interface ConfirmSpec {
+  title: string
+  body: string
+  ok: string
+}
+
 /**
  * 题库导入的校验报告视图（06 票）：断言两级分列——题级/结构级是阻断（不过不落库），
  * bank 级形态断言（题数 / 配比 / 叶子覆盖）降为提示。仅 importBank 命令的返回携带。
@@ -466,10 +473,14 @@ export interface ExportFileVm {
 export interface BankImportVm {
   /** 阻断问题（非空 = 导入被拦下，题库与学习状态完全不动） */
   blockers: string[]
+  /** 报告区头句（含阻断计数，引擎成文）；校验通过（无报告区）为 null */
+  blockersLabel: string | null
   /** bank 级形态提示：报告里点名、不阻断——个人题库可自由增删 */
   warnings: string[]
+  /** 形态提示的头句（含条数，引擎成文）；无提示为 null */
+  warningsLabel: string | null
   /** 校验通过后的确认弹窗文案（导入确认语义沿 14 票备份导入）；有阻断时为 null */
-  confirm: { title: string; body: string; ok: string } | null
+  confirm: ConfirmSpec | null
 }
 
 /** 题库状态视图（06 票）：当前生效题库的来源行与「恢复内置题库」出口（报告页题库卡渲染） */
@@ -479,7 +490,7 @@ export interface BankVm {
   /** 导入题库生效且带 bank 级形态提示时的说明行；内置题库为 null */
   warningsNote: string | null
   /** 恢复内置题库的确认弹窗文案；内置题库生效时为 null（按钮不出现） */
-  restoreConfirm: { title: string; body: string; ok: string } | null
+  restoreConfirm: ConfirmSpec | null
 }
 
 /** 范围树组头视图：组态（全选/半选/全不选）与计数文案由引擎成文 */

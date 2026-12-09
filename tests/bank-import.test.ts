@@ -92,6 +92,24 @@ describe('题库导入：不过不落库（专测）', () => {
     expect(vm.ok).toBe(false)
     expect(vm.bankImport!.blockers[0]).toContain('answer')
   })
+
+  it('被拦下（含坏 JSON）→ 早前暂存的待确认导入一并作废（评审修复：不过不落库不留尾巴）', () => {
+    const { engine, storage } = entered()
+    const good = engine.exportBank().file!.content
+    expect(engine.importBank(good).ok).toBe(true) // 先暂存一份通过校验的
+    expect(engine.importBank('not json {').ok).toBe(false) // 再导入坏文件被拦
+    const vm = engine.confirmBankImport()
+    expect(vm.ok).toBe(false) // 早前那份不得随之落库
+    expect(storage.get('wt.bank')).toBeNull()
+    // 题级断言被拦同样作废早前暂存
+    expect(engine.importBank(good).ok).toBe(true)
+    const sabotaged = mutatedExport(engine, (b) => {
+      b.questions.find((x) => x.id === 'p1')!.point = '不存在的考点'
+    })
+    expect(engine.importBank(sabotaged).ok).toBe(false)
+    expect(engine.confirmBankImport().ok).toBe(false)
+    expect(storage.get('wt.bank')).toBeNull()
+  })
 })
 
 describe('题库导入：bank 级断言降为警告', () => {
