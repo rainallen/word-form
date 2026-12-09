@@ -52,6 +52,7 @@ import { commitGroup, loadRecent, markEver, saveRecent } from './recent'
 import { assembleQuiz, commitQuizWrongs, gradeQuiz, isAnswered, quizVm, type QuizSession, type QuizWrong } from './quiz'
 import { isRedoEligible, pickRedoServing, wrongbookVm } from './wrongbook'
 import { PROFILES_KEY, SCHEMA_VERSION, legacyKeys } from './persistence'
+import { buildBankExport } from './bankio'
 import {
   applyBackup,
   buildBackup,
@@ -730,6 +731,20 @@ export function createEngine(deps: EngineDeps): Engine {
         ok: true,
         notice: `已导出文本报告「${filename}」——UTF-8 纯文本，可直接微信发给老师`,
         file: { kind: 'txt', filename, content },
+      })
+    },
+
+    /* ---- 题库出口（05 票） ---- */
+
+    exportBank() {
+      ensureBoot()
+      if (!state.currentProfileId) return reject('先在选择页进入你的档案，再导出题库')
+      const now = deps.clock.now()
+      const filename = exportFilename('题库', null, now, 'json') // 题库不属档案：无档案名段
+      return buildVm({
+        ok: true,
+        notice: `已导出题库 JSON「${filename}」——文件里带逐字段注释模板，可在文件里改题`,
+        file: { kind: 'json', filename, content: buildBankExport(bank) },
       })
     },
   }
