@@ -121,7 +121,7 @@ type AppVmLike = ReturnType<Engine['startRedo']>
 function cleanPass(engine: Engine, rec: QuestionRecord): void {
   engine.pickPos(rec.pos)
   engine.togglePoint(rec.point)
-    engine.submitPoints()
+  engine.submitPoints()
   expect(engine.submitFill(rec.answer).practice!.question!.resolved).toBe(true)
 }
 
@@ -129,7 +129,7 @@ function cleanPass(engine: Engine, rec: QuestionRecord): void {
 function failByReveal(engine: Engine, rec: QuestionRecord): void {
   engine.pickPos(rec.pos)
   engine.togglePoint(rec.point)
-    engine.submitPoints()
+  engine.submitPoints()
   engine.submitFill('zzz')
   expect(engine.revealAnswer().practice!.question!.resolved).toBe(true)
 }

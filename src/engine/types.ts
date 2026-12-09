@@ -75,6 +75,9 @@ export interface PickVm {
   state: 'idle' | 'picked' | 'missed'
   /** 第 2 步多选作答态：学生当前已选（02 票；第 1 步单选点选即判，恒 false） */
   on: boolean
+  /** chip 可否点击（规则在引擎）：done 重看全禁用；第 1 步错选禁用（单选点选即判）；
+   *  第 2 步错选不禁用——多选要能取消错项改选重交（02 票） */
+  disabled: boolean
 }
 
 /**

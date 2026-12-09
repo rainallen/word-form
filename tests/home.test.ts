@@ -96,7 +96,7 @@ function passClean(engine: Engine, bank: Bank): void {
   const rec = current(engine, bank)
   engine.pickPos(rec.pos)
   engine.togglePoint(rec.point)
-    engine.submitPoints()
+  engine.submitPoints()
   engine.submitFill(rec.answer)
   engine.nextQuestion()
 }
@@ -107,7 +107,7 @@ function passFlawed(engine: Engine, bank: Bank): void {
   const rec = current(engine, bank)
   engine.pickPos(rec.pos)
   engine.togglePoint(rec.point)
-    engine.submitPoints()
+  engine.submitPoints()
   engine.submitFill('zzz')
   engine.submitFill(rec.answer)
   engine.nextQuestion()

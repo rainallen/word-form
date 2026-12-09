@@ -288,7 +288,12 @@ describe('第 2 步 · 选考点多选与宽容判对（02 票 point-multi）', 
     expect(q.intercepts).toBe(0)
     const s2 = q.steps[1]
     expect(s2.hint).toBeNull() // 线索只在错选提交后出现，点选本身不触发
-    expect(s2.picks!.find((p) => p.label === '单复数（规则）')!).toEqual({ label: '单复数（规则）', state: 'idle', on: true })
+    expect(s2.picks!.find((p) => p.label === '单复数（规则）')!).toEqual({
+      label: '单复数（规则）',
+      state: 'idle',
+      on: true,
+      disabled: false, // 作答期 chip 保持可点（重点取消）
+    })
     expect(s2.picks!.every((p) => p.state === 'idle')).toBe(true) // 作答期绝不标出主/副考点
 
     const vm2 = engine.togglePoint('单复数（规则）')
@@ -343,6 +348,7 @@ describe('第 2 步 · 选考点多选与宽容判对（02 票 point-multi）', 
       label: '单复数（规则）',
       state: 'missed',
       on: true,
+      disabled: false, // 错选项不禁用——多选要能取消错项改选重交
     })
   })
 

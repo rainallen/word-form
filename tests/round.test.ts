@@ -255,7 +255,7 @@ describe('临时范围（错题本「只练这个考点」发起；会话级覆�
         expect(rec.point).toBe('比较级')
         engine.pickPos(rec.pos)
         engine.togglePoint(rec.point)
-    engine.submitPoints()
+        engine.submitPoints()
         cur = engine.submitFill(rec.answer)
         cur = engine.nextQuestion()
       }

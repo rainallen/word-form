@@ -289,19 +289,26 @@ export function judgingSetOf(q: QuestionRecord): Set<string> {
 }
 
 /** 讲解语境的考点点名：主考点，有副考点标注时后括注（done 小结与解析共用；作答期绝不出现） */
-export function pointLabel(q: QuestionRecord): string {
+function pointLabel(q: QuestionRecord): string {
   return q.subPoints?.length ? `${q.point}（副：${q.subPoints.join('、')}）` : q.point
 }
 
+/** chip 锁定档：'all' = done 重看全禁用；'missed' = 只禁错选（第 1 步单选点选即判）；'none' = 全可点（第 2 步多选，取消错项改选重交） */
+type PickLock = 'all' | 'missed' | 'none'
+
 function pickStates(
   options: readonly string[],
-  marks: { picked?: readonly string[]; missed?: readonly string[]; on?: readonly string[] },
+  marks: { picked?: readonly string[]; missed?: readonly string[]; on?: readonly string[]; lock: PickLock },
 ): PickVm[] {
-  return options.map((label) => ({
-    label,
-    state: marks.missed?.includes(label) ? 'missed' : marks.picked?.includes(label) ? 'picked' : 'idle',
-    on: marks.on?.includes(label) ?? false,
-  }))
+  return options.map((label) => {
+    const state = marks.missed?.includes(label) ? 'missed' : marks.picked?.includes(label) ? 'picked' : 'idle'
+    return {
+      label,
+      state,
+      on: marks.on?.includes(label) ?? false,
+      disabled: marks.lock === 'all' || (marks.lock === 'missed' && state === 'missed'),
+    }
+  })
 }
 
 function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): StepVm {
@@ -330,10 +337,10 @@ function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): Ste
       summary: null,
       picks:
         step === 1
-          ? pickStates(POS, { missed: prog.posWrongPicks })
+          ? pickStates(POS, { missed: prog.posWrongPicks, lock: 'missed' })
           : step === 2
-            ? // 作答期只标错项与暂存态，绝不标出主/副考点（泄底纪律）
-              pickStates(prog.pointOrder, { missed: prog.pointWrongPicks, on: prog.pointSelected })
+            ? // 作答期只标错项与暂存态，绝不标出主/副考点（泄底纪律）；错选项保持可点（取消重选）
+              pickStates(prog.pointOrder, { missed: prog.pointWrongPicks, on: prog.pointSelected, lock: 'none' })
             : null,
     }
   }
@@ -366,10 +373,10 @@ function stepVm(step: 1 | 2 | 3, q: QuestionRecord, prog: QuestionProgress): Ste
     summary,
     picks:
       step === 1
-        ? pickStates(POS, { picked: [q.pos], missed: prog.posWrongPicks })
+        ? pickStates(POS, { picked: [q.pos], missed: prog.posWrongPicks, lock: 'all' })
         : step === 2
           ? // done 重看标出整个判分集合（主 + 副都算定选）与记过账的错项
-            pickStates(prog.pointOrder, { picked: [...judgingSetOf(q)], missed: prog.pointWrongPicks })
+            pickStates(prog.pointOrder, { picked: [...judgingSetOf(q)], missed: prog.pointWrongPicks, lock: 'all' })
           : null,
   }
 }
