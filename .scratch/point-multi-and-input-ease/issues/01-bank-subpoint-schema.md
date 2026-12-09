@@ -4,7 +4,9 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
+
+> Status 行补翻（2026-12-09，收口核对时发现收票提交勾了六项但漏翻此行；内容以勾选与 Comments 为准）。
 
 - [x] `src/data/types.ts`：`QuestionRecord` 增可空 `subPoints?: string[]`（注释写明判分集合口径与「仅产出交叉可标」）；`src/data/questions.ts` 仅 poss1 标 `['单复数（不规则）']`，其余 49 题不动
 - [x] 变化签名表：纯声明式新模块进 `src/data/`（零逻辑，与 scope/cheat 同纪律），叶子 → given→answer 表层变化（含不规则词干对照表、`'s` 与 `'` 两式所有格、多词产出）；消费逻辑全在 `src/engine/validate.ts`

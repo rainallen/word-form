@@ -4,7 +4,9 @@
 
 **Blocked by:** 01.
 
-**Status:** ready-for-agent
+**Status:** done
+
+> Status 行补翻（2026-12-09，收口核对时发现收票提交勾了四项但漏翻此行；内容以勾选与 Comments 为准）。
 
 - [x] 引擎命令导出题库 JSON：完整题库 + schemaVersion + 副考点字段；壳消费触发下载（沿现有导出文件视图先例）
 - [x] 模板带注释与逐字段示例（在文件里改题的人无需读源码）
