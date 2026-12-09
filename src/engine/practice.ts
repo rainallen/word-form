@@ -314,6 +314,16 @@ export function foldBuild(seq: readonly number[], tiles: readonly BuildTile[]): 
   return s
 }
 
+/**
+ * 拼装状态的唯一写路径（点块/退格/清空三命令共用，沿 redoEnqueue 先例）：
+ * 换块序列的同时同步输入草稿 lastFill——「点块即接管输入框」，清到零块即清草稿。
+ * 单向同步：打字本身不写 lastFill（打字草稿存活在 DOM，直到下一次拼装或提交接管）。
+ */
+export function setBuild(prog: QuestionProgress, seq: readonly number[], q: QuestionRecord): void {
+  prog.buildSeq = [...seq]
+  prog.lastFill = foldBuild(prog.buildSeq, buildTilesOf(q))
+}
+
 function pickStates(
   options: readonly string[],
   marks: { picked?: readonly string[]; missed?: readonly string[]; on?: readonly string[]; lock: PickLock },

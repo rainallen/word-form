@@ -244,6 +244,9 @@ let lastIntercepts = 0
 /** 上一帧作答步（纯视图机械态）：焦点只在「刚进入第 3 步」时落输入框，点拼装块不抢焦点 */
 let lastStage: 1 | 2 | 3 | null = null
 
+/** 上一帧第 3 步最近判错键（纯视图机械态）：判错刚发生时焦点回落输入框（重试打字），点块不抢 */
+let lastFillWrongKey: string | null = null
+
 /** 拦截卡 / 标成分共用的题面上下文（着色数据全部来自 vm，壳不做派生计算） */
 interface SentenceCtx {
   parts: SentencePart[]
@@ -427,10 +430,14 @@ function renderPractice(vm: AppVm): void {
   // 拦截卡只在计数增长（错选刚发生）时滚动进视野——开着拦截卡切换标成分不跳视口
   const interceptJumped = q.intercepts > lastIntercepts && !q.resolved
   lastIntercepts = q.intercepts
-  // 刚进入第 3 步（步跳变）：焦点落在填空输入；之后点拼装块/重渲染不抢焦点（04 票）
+  // 刚进入第 3 步（步跳变）或判错刚发生：焦点落在填空输入（重试打字）；点拼装块不抢焦点（04 票）
+  const s3 = q.steps[2]
+  const wrongKey = s3.fillWrong ? `${s3.fillWrong.attempt}|${s3.fillWrong.type}` : null
+  const fillJumped = !q.resolved && q.stage === 3 && wrongKey !== null && wrongKey !== lastFillWrongKey
+  lastFillWrongKey = q.resolved || q.stage !== 3 ? null : wrongKey
   const enteredStage3 = !q.resolved && q.stage === 3 && lastStage !== 3
   lastStage = q.resolved ? null : q.stage
-  if (enteredStage3) {
+  if (enteredStage3 || fillJumped) {
     const fill = document.getElementById('p-fill') as HTMLInputElement | null
     fill?.focus()
   } else if (interceptJumped && q.stage === 1) {

@@ -46,6 +46,7 @@ import {
   redoEnqueue,
   saveRecords,
   sessionVm,
+  setBuild,
   type PracticeSession,
   type ProfileRecords,
   type QuestionProgress,
@@ -558,11 +559,10 @@ export function createEngine(deps: EngineDeps): Engine {
       const q = session!.queue[session!.idx]!
       const tiles = buildTilesOf(q)
       if (!Number.isInteger(index) || index < 0 || index >= tiles.length) return reject('没有这个块')
-      const built = foldBuild(gate.prog.buildSeq, tiles)
-      const next = applyTile(built, tiles[index]!)
-      if (next === null) return reject('这个块现在接不上')
-      gate.prog.buildSeq = [...gate.prog.buildSeq, index]
-      gate.prog.lastFill = next // 拼装同步输入草稿：输入框恢复值单源（与打字共用）
+      if (applyTile(foldBuild(gate.prog.buildSeq, tiles), tiles[index]!) === null) {
+        return reject('这个块现在接不上')
+      }
+      setBuild(gate.prog, [...gate.prog.buildSeq, index], q)
       return buildVm({ ok: true })
     },
     backspaceBuild() {
@@ -570,16 +570,14 @@ export function createEngine(deps: EngineDeps): Engine {
       if ('vm' in gate) return gate.vm
       const prog = gate.prog
       if (prog.buildSeq.length === 0) return reject('还没有可退的块')
-      prog.buildSeq = prog.buildSeq.slice(0, -1)
-      prog.lastFill = foldBuild(prog.buildSeq, buildTilesOf(session!.queue[session!.idx]!)) // 清到零块即清草稿
+      setBuild(prog, prog.buildSeq.slice(0, -1), session!.queue[session!.idx]!)
       return buildVm({ ok: true })
     },
     clearBuild() {
       const gate = stepGate(3, '现在不在第 3 步')
       if ('vm' in gate) return gate.vm
       if (gate.prog.buildSeq.length === 0) return reject('还没有可拼的块')
-      gate.prog.buildSeq = []
-      gate.prog.lastFill = '' // 清空重拼：草稿一并清空
+      setBuild(gate.prog, [], session!.queue[session!.idx]!)
       return buildVm({ ok: true })
     },
     revealAnswer() {

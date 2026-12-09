@@ -129,19 +129,25 @@ async function completeStep2(target) {
 }
 
 /**
- * 完整答完当前练习题（不预知题目：点到对为止 → 判错 → 直接看解析），返回是否见过拦截卡。
- * 第 1 步先点「数词」——题库最稀有的词性（4/50），首点即拦截概率 ~92%；
- * 未拦到（该题恰好考数词）就逐个点到推进，由调用方决定是否答下一题再试。
+ * 第 1 步驱动（不预知题目）：先点「数词」——题库最稀有的词性（4/50），首点即拦截概率 ~92%；
+ * 未拦到（该题恰好考数词）就逐个点到推进。返回是否见过拦截卡。
  */
-async function completePracticeQuestion(target, seen) {
+async function completeStep1(target, seen) {
   let saw = false
-  // 第 1 步：数词先行 + 逐个点到推进（错选出拦截卡并禁用该 chip）
   await target.locator('#p-body .chip[data-pos]:not([disabled])').last().click()
   if (await noteIntercept(target, seen)) saw = true
   for (let i = 0; i < 6 && !(await target.isVisible('#p-body .optlist')); i++) {
     await target.locator('#p-body .chip[data-pos]:not([disabled])').first().click()
     if (await noteIntercept(target, seen)) saw = true
   }
+  return saw
+}
+
+/**
+ * 完整答完当前练习题（不预知题目：点到对为止 → 判错 → 直接看解析），返回是否见过拦截卡。
+ */
+async function completePracticeQuestion(target, seen) {
+  const saw = await completeStep1(target, seen)
   // 第 2 步：多选 + 确定两段式（拦截 → 改选重交通过）
   await completeStep2(target)
   // 第 3 步：判错（zzz 必错）→ 直接看解析（本题 resolved）
@@ -248,13 +254,7 @@ try {
 
   // 第 1 步：点词性 chip 直到推进（错选出拦截卡并禁用该 chip；对选收敛进第 2 步）
   const seenHttp = { icptChecked: false }
-  let sawIntercept = false
-  await page.locator('#p-body .chip[data-pos]:not([disabled])').last().click() // 数词先行（最稀有词性）
-  if (await noteIntercept(page, seenHttp)) sawIntercept = true
-  for (let i = 0; i < 6 && !(await page.isVisible('#p-body .optlist')); i++) {
-    await page.locator('#p-body .chip[data-pos]:not([disabled])').first().click()
-    if (await noteIntercept(page, seenHttp)) sawIntercept = true
-  }
+  let sawIntercept = await completeStep1(page, seenHttp)
   await check('第 1 步过后第 2 步考点选项出现', await page.isVisible('#p-body .optlist'))
   await check('已完成第 1 步收敛为一行小结', await page.isVisible('#p-body .step-line'))
 
@@ -350,10 +350,7 @@ try {
   await page.waitForTimeout(200)
   await page.click('[data-view="view-practice"]')
   await page.click('#p-start')
-  await page.locator('#p-body .chip[data-pos]:not([disabled])').last().click() // 第 1 步点到推进（同第 7 段机制）
-  for (let i = 0; i < 6 && !(await page.isVisible('#p-body .optlist')); i++) {
-    await page.locator('#p-body .chip[data-pos]:not([disabled])').first().click()
-  }
+  await completeStep1(page, { icptChecked: true }) // 第 1 步点到推进（拦截核验已在第 7 段做过）
   await completeStep2(page) // 第 2 步多选两段式
   await page.locator('#p-body .bt[data-tile]:not([disabled])').first().click() // 原形块（居首）= 本题正确答案
   await page.click('#p-submit')

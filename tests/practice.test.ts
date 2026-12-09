@@ -111,6 +111,32 @@ const SOLO_CROSS_BANK: Bank = {
   scope: [{ g: '所有格', leaves: ["所有格 · 's/of"] }],
 }
 
+/**
+ * 手工题四（04 票）：动词三块拼装——are + play + -ing = are playing
+ * （功能词前导自成一词 + 词缀合并进末词，票面点名的多词答案形态之一）
+ */
+const T4: QuestionRecord = {
+  ...T1,
+  id: 't4',
+  pre: 'Look! The children ',
+  post: ' football now.',
+  given: 'play',
+  pos: '动词',
+  point: '现在进行时',
+  pointOptions: ['现在进行时', '一般过去时', '动词不定式', '情态动词后接原形'],
+  answer: 'are playing',
+  wrong: {},
+  clues: ['CLUE-4-1'],
+  cheatRefs: [{ g: '动词', rows: [0] }],
+}
+
+/** 单题库（动词三块拼装题）：当前题恒为 T4 */
+const SOLO_VERB_BANK: Bank = {
+  questions: [T4],
+  cheat: [],
+  scope: [{ g: '动词', leaves: ['现在进行时'] }],
+}
+
 function newEngine(storage: MemoryStorage, bank: Bank = TEST_BANK): Engine {
   return createEngine({ storage, clock: fixedClock(T0), rng: seededRng(20261206), bank })
 }
@@ -1104,6 +1130,24 @@ describe('第 3 步 · 点选构造拼装区（04 票）', () => {
     const rec = toStage3(engine)
     engine.submitFill(rec.answer)
     expect(engine.toggleMark().practice!.question!.steps[2].build ?? null).toBeNull()
+  })
+
+  it('动词三块拼装：are + 原形 + -ing = are playing（功能词前导、词缀合并末词），提交一次过关', () => {
+    const { engine } = entered(SOLO_VERB_BANK)
+    engine.startPractice()
+    engine.pickPos(T4.pos)
+    engine.togglePoint(T4.point)
+    engine.submitPoints()
+    const tileOf = (text: string) =>
+      engine.toggleMark().practice!.question!.steps[2].build!.tiles.findIndex((t) => t.text === text)
+    engine.tapBuildTile(tileOf('are'))
+    engine.tapBuildTile(tileOf('play')) // 原形块（居首）
+    engine.tapBuildTile(tileOf('-ing')) // 词缀块合并进末词 play → playing
+    const built = engine.toggleMark().practice!.question!.steps[2].build!.built
+    expect(built).toBe('are playing')
+    const vm = engine.submitFill(built)
+    expect(vm.practice!.question!.resolved).toBe(true)
+    expect(vm.practice!.question!.explain!.outcome).toBe('clean')
   })
 })
 
