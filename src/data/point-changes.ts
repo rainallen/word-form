@@ -38,13 +38,15 @@ export const POINT_CHANGES: PointChangeEntry[] = [
     changes: [{ keep: true }], // much 后保持原形（sugar → sugar）
   },
   {
-    // 两式所有格：不以 s 结尾加 's；以 s 结尾（复数名词）只加 '
+    // 两式所有格：加 's（child's）/ 只加 '（复数 s 结尾：students'）。
+    // "'" 变体不设「以 s 结尾」前置——apply 集合偏大只会多拒不会漏放（首版从严，误杀再放宽）
     leaf: "所有格 · 's/of",
-    changes: [{ add: "'s" }, { add: "'" }], // child's / students'
+    changes: [{ add: "'s" }, { add: "'" }],
   },
   {
+    // 同上：两式所有格，"'" 不设 s 结尾前置
     leaf: "'s 所有格",
-    changes: [{ add: "'s" }, { add: "'" }], // Kate's / twins'
+    changes: [{ add: "'s" }, { add: "'" }],
   },
   {
     leaf: 'of 结构',
