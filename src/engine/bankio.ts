@@ -44,7 +44,7 @@ const BANK_TEMPLATE: Required<QuestionRecord> & Record<`//${string}`, string> = 
     childrens: { type: '拼写错', rule: "children 是不规则复数、不以 s 结尾，所有格直接加 's：children's" },
   },
   '//wrong':
-    '常见错误形 → 归因的映射（键 = 学生答案的规范形）：type 为 形式错 / 拼写错 二者之一，rule 点名具体规则；不在映射里的错答按「拼写错」兜底。',
+    '常见错误形 → 归因的映射（键 = 学生答案的规范形）：type 为 形式错 / 拼写错 二者之一，rule 点名具体规则；不在映射里的错答按「形式错」兜底。',
   clues: ['"孩子的房间" → 名词所有格', "child → 复数 children → 所有格 children's"],
   '//clues': '解析线索清单：做完题后在解析里逐条列出。',
   cheatRefs: [{ g: '所有格', rows: [0] }],

@@ -416,9 +416,13 @@ try {
   await page.click('#rep-export-txt')
   check('文本报告导出提示出现', await page.isVisible('#toast:has-text("文本报告")'))
   // 题库导出（05 票）：入口在备份区旁，同一 vm.file → 下载机制；导出题库不刷新备份提醒
+  const backupLabelBefore = await page.textContent('#rep-backup .rep-backup')
   await page.click('#rep-export-bank')
   check('题库导出提示出现', await page.isVisible('#toast:has-text("题库 JSON")'))
-  check('导出题库后备份提醒仍是原时间（不当作备份）', await page.isVisible('#rep-backup:has-text("上次备份")'))
+  check(
+    '导出题库后备份提醒原样不动（不当作备份）',
+    (await page.textContent('#rep-backup .rep-backup')) === backupLabelBefore,
+  )
   // 导入恢复：选文件 → 引擎文案的确认框 → 确认后范围恢复为备份里的 1 个考点
   await page.setInputFiles('#rep-import-file', backupPath)
   // 文件读取是异步的（file.text()）：等确认框出现而不是立即断言
