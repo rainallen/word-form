@@ -41,7 +41,9 @@ const VERB_TILES: readonly BuildTile[] = [
   { kind: 'func', text: 'was' },
   { kind: 'func', text: 'were' },
   { kind: 'suffix', text: '-s', ops: ['append'] },
-  { kind: 'suffix', text: '-es', ops: ['append'] },
+  // 三单 -es 含变 y 为 i 通路（study → studies、carry → carries）；动词集合没有 -ies 块，
+  // 缺这条通路会把合法未来题误判拼不出
+  { kind: 'suffix', text: '-es', ops: ['y-to-i', 'append'] },
   { kind: 'suffix', text: '-ed', ops: ['drop-e', 'y-to-i', 'double', 'append'] },
   { kind: 'suffix', text: '-ing', ops: ['drop-e', 'double', 'append'] },
   { kind: 'prefix', text: 'dis-' },

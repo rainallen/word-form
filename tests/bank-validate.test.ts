@@ -399,4 +399,12 @@ describe('题库校验：点选块「可拼出」断言（03 票）', () => {
     })
     expect(codes(report)).toContain('question/answer-unbuildable')
   })
+
+  it('动词 -es 含变 y 为 i 通路：study → studies 这类合法未来题不误拒（code-review 修复）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'tri2').given = 'study'
+      byId(b, 'tri2').answer = 'studies'
+    })
+    expect(codes(report)).not.toContain('question/answer-unbuildable')
+  })
 })

@@ -7,6 +7,8 @@ import { TILE_SETS, type BuildTile } from '../data/tiles'
  * 一个「块序列」按线性顺序折算成答案串：功能词/整词块自成一词（点击自动带空格）、
  * 后缀块按正字法合并进末词、前缀块拼到串首。所给词（原形，取规范形）恒为可用块。
  * 判分口径零改动：拼出的串与打字输入一样走 canonicalForm 全等（设计文档 Q2/Q7）。
+ * 已知未覆盖的正字法通路：ie 结尾变 y 加 -ing（die → dying）、多音节重读双写
+ * （prefer → preferred）——题库扩到这类题时会被「可拼出」断言拦住，届时再补规则。
  */
 
 /** 拼装的最长块数（设计文档 Q7：线性追加，答案最长三块，如 are + 原形 + -ing） */
@@ -76,21 +78,6 @@ function applyTile(s: string, tile: BuildTile): string | null {
       return tile.text.replace(/-$/, '').toLowerCase() + s
     }
   }
-}
-
-/**
- * 块序列 → 答案串（04 票拼装区判分复用）：从空串起逐块折算，不可用块视为无效输入
- * 直接短路返回当前串。所给词以原形块（word 类）身份进序列，不单列参数。
- * 比较一律走 canonicalForm 口径。
- */
-export function assembleTiles(seq: readonly BuildTile[]): string {
-  let s = ''
-  for (const tile of seq) {
-    const next = applyTile(s, tile)
-    if (next === null) return s
-    s = next
-  }
-  return s
 }
 
 /**
