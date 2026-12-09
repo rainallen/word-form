@@ -69,6 +69,91 @@ await writeFile(
   }),
   'utf8',
 )
+
+// 06 票题库导入用的两份文件：坏题库（范围树整段缺失 → 结构性阻断）与
+// 好题库（2 题的个人小题库：题级断言全过，题数 / 配比 / 覆盖全套降为形态提示——不阻断）
+const badBankPath = join(tmpdir(), 'word-form-smoke-bank-bad.json')
+await writeFile(
+  badBankPath,
+  JSON.stringify({ schemaVersion: 1, data: { questions: [], cheat: [], scope: [] } }),
+  'utf8',
+)
+const goodBankPath = join(tmpdir(), 'word-form-smoke-bank-good.json')
+await writeFile(
+  goodBankPath,
+  JSON.stringify({
+    schemaVersion: 1,
+    data: {
+      scope: [
+        { g: '形容词', leaves: ['比较级', '最高级', '形容词变副词', '系动词后接形容词'] },
+        { g: '副词', leaves: ['修饰实义动词', '修饰整句'] },
+        { g: '名词', leaves: ['单复数（规则）', '单复数（不规则）', '不可数名词', "所有格 · 's/of"] },
+        { g: '动词', leaves: ['一般现在时（三单）', '一般过去时', '现在进行时', '情态动词后接原形'] },
+        { g: '代词', leaves: ['主格 / 宾格', '形容词性物主', '名词性物主', '反身代词'] },
+        { g: '数词', leaves: ['基数词变序数词', 'the + 序数词表"第几"'] },
+        { g: '所有格', leaves: ["'s 所有格", 'of 结构'] },
+        { g: '否定前缀', leaves: ['un- / in- / dis-', 'im-（p / b / m 开头）'] },
+        { g: '非谓语', leaves: ['动名词作宾语', '表目的 to do', '介词后 doing'] },
+      ],
+      cheat: [
+        { g: '形容词', rows: [['句中出现 than / much / even', '往往是比较级信号']] },
+        { g: '数词', rows: [['nine → ninth', '基数词变序数词（去 e 加 th）']] },
+      ],
+      questions: [
+        {
+          id: 'smoke1',
+          pre: 'Tom is ',
+          post: ' than Mike.',
+          given: 'tall',
+          pos: '形容词',
+          point: '比较级',
+          pointOptions: ['比较级', '最高级', '形容词变副词', '系动词后接形容词'],
+          pointHint: '句里有 than，两个人比着说。',
+          icptWhy:
+            '空格在 <b>is</b> 后面充当<b>表语</b>，后面还连着 than——想想：能被 very 修饰、又表示两个人谁更怎样的，是什么词性的词？',
+          answer: 'taller',
+          wrong: {},
+          clues: ['句中有 than——比较级信号词', 'tall 是单音节词，比较级直接加 -er'],
+          cheatRefs: [{ g: '形容词', rows: [0] }],
+          parts: [
+            { t: 'Tom', c: 'subj' },
+            { t: 'is', c: 'pred' },
+            { blank: true, label: '表语位置' },
+            { t: 'than Mike.', c: 'adv' },
+          ],
+          hard: false,
+          difficulty: '基础',
+        },
+        {
+          id: 'smoke2',
+          pre: 'Today is her ',
+          post: ' birthday.',
+          given: 'nine',
+          pos: '数词',
+          point: '基数词变序数词',
+          pointOptions: ['基数词变序数词', 'the + 序数词表"第几"', '主格 / 宾格', '修饰实义动词'],
+          pointHint: 'her 后面说的是第几个生日。',
+          icptWhy:
+            '空格贴在名词 <b>birthday</b> 前面、跟在 her 后面，说的是"第几个生日"——想想：能放在物主词后面表示"第几"的，是什么词性的词？',
+          answer: 'ninth',
+          wrong: {},
+          clues: ['nine 变序数词 ninth（去 e 加 th）'],
+          cheatRefs: [{ g: '数词', rows: [0] }],
+          parts: [
+            { t: 'Today', c: 'subj' },
+            { t: 'is', c: 'pred' },
+            { t: 'her', c: 'attrib' },
+            { blank: true, label: '定语位置' },
+            { t: 'birthday.', c: 'obj' },
+          ],
+          hard: false,
+          difficulty: '中考',
+        },
+      ],
+    },
+  }),
+  'utf8',
+)
 const consoleErrors = []
 page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e}`))
 page.on('console', (m) => {
@@ -449,6 +534,37 @@ try {
   check('导入成功提示出现', await page.isVisible('#toast:has-text("已导入恢复")'))
   await page.click('[data-view="view-settings"]')
   check('导入恢复的范围生效', await page.isVisible('#scope-summary:has-text("1 / 27 个考点")'))
+
+  // 8.95 题库导入（06 票）：导入即校验的两条路径 + 打开应用优先加载 + 恢复内置。
+  // （排在 8.9 之后：同一报告页题库卡；本节以「恢复内置」收尾，净效果回到内置题库）
+  await page.click('[data-view="view-report"]')
+  // 失败路径：结构性阻断 → 校验报告视图呈现、不过不落库
+  await page.setInputFiles('#rep-import-bank-file', badBankPath)
+  // 文件读取是异步的（file.text()）：等校验报告出现而不是立即断言
+  await page.waitForSelector('#bank-import-report', { state: 'visible', timeout: 3000 })
+  check('坏题库：校验报告出现（不过不落库）', await page.isVisible('#bank-import-report:has-text("校验未过")'))
+  check('坏题库：报告点名具体阻断问题', await page.isVisible('#bank-import-report:has-text("范围树缺少规格组")'))
+  check('坏题库：来源行仍为内置题库', await page.isVisible('#rep-bank .bank-source:has-text("内置题库 · 50 题")'))
+  // 成功路径：题级全过（bank 级只提示）→ 确认框 → 落库生效
+  await page.setInputFiles('#rep-import-bank-file', goodBankPath)
+  await page.waitForSelector('#confirm-modal #cf-title:has-text("导入这份题库")', { state: 'visible', timeout: 3000 })
+  check('好题库：校验通过才出确认框（文案带形态提示口径）', await page.isVisible('#confirm-modal #cf-body:has-text("形态提示")'))
+  await page.click('#cf-ok')
+  check('导入成功提示出现', await page.isVisible('#toast:has-text("已导入题库")'))
+  check('来源行切换为导入的题库', await page.isVisible('#rep-bank .bank-source:has-text("导入的题库 · 2 题")'))
+  check('bank 级形态提示常驻题库卡（不阻断）', await page.isVisible('#rep-bank .note:has-text("形态提示")'))
+  // 重开应用：优先加载导入的题库
+  await page.reload({ waitUntil: 'load' })
+  await page.click('.profile-card:has-text("小林")')
+  await page.click('[data-view="view-report"]')
+  check('重新打开优先加载导入的题库', await page.isVisible('#rep-bank .bank-source:has-text("导入的题库 · 2 题")'))
+  // 恢复内置题库（同样先确认）
+  await page.click('#rep-restore-bank')
+  await page.waitForSelector('#confirm-modal #cf-title:has-text("恢复内置题库")', { state: 'visible', timeout: 3000 })
+  await page.click('#cf-ok')
+  check('恢复内置成功提示', await page.isVisible('#toast:has-text("已恢复内置题库")'))
+  check('来源行回到内置题库', await page.isVisible('#rep-bank .bank-source:has-text("内置题库 · 50 题")'))
+  check('恢复入口随内置生效消失', !(await page.isVisible('#rep-restore-bank')))
 
   // 8.10 方法页（15 票）：三要素齐；速查表与浮层同源同渲染（同一数据、同一渲染函数）。
   // （排在 8.9 之后：方法页无档案数据依赖，与导入恢复互不影响）

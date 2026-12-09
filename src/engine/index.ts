@@ -1,5 +1,7 @@
 import type {
   AppVm,
+  BankImportVm,
+  BankVm,
   Engine,
   EngineDeps,
   EngineState,
@@ -9,7 +11,7 @@ import type {
   ReportVm,
 } from './types'
 import { SEED_BANK } from '../data'
-import type { QuestionRecord } from '../data/types'
+import type { Bank, QuestionRecord } from '../data/types'
 import { validateBank } from './validate'
 import {
   allocateProfileId,
@@ -53,7 +55,7 @@ import { commitGroup, loadRecent, markEver, saveRecent } from './recent'
 import { assembleQuiz, commitQuizWrongs, gradeQuiz, isAnswered, quizVm, type QuizSession, type QuizWrong } from './quiz'
 import { isRedoEligible, pickRedoServing, wrongbookVm } from './wrongbook'
 import { PROFILES_KEY, SCHEMA_VERSION, legacyKeys } from './persistence'
-import { buildBankExport } from './bankio'
+import { BANK_STORE_KEY, buildBankExport, checkImportable, loadStoredBank, parseBankImport } from './bankio'
 import {
   applyBackup,
   buildBackup,
@@ -120,6 +122,8 @@ export type {
   ReportPointVm,
   ReportCauseVm,
   ExportFileVm,
+  BankImportVm,
+  BankVm,
 } from './types'
 export type { BackupData } from './report'
 export { formatDuration } from './quiz'
@@ -140,13 +144,18 @@ export const AVATAR_COLORS = 5
 /** 名字上限（对齐原型 maxlength=8；引擎是权威，壳只转发） */
 export const NAME_MAX = 8
 
+/** bank 级形态断言的口径短语（题数 / 配比 / 叶子覆盖）——降为提示的说明文案单源 */
+const BANK_SHAPE_NOTE = '题数 / 配比 / 叶子覆盖'
+
 /**
  * 创建领域引擎。构造只完成依赖注入、零副作用（不写 storage）；
- * 一切状态变化须经命令发生。题库默认种子题库，测试可注入（含坏题库）。
+ * 一切状态变化须经命令发生。题库默认种子题库，测试可注入（含坏题库）；
+ * 06 票起构造优先加载 storage 里已导入的题库（两级校验有阻断即回落内置——不过不落库的读侧同款纪律）。
  */
 export function createEngine(deps: EngineDeps): Engine {
-  const bank = deps.bank ?? SEED_BANK
+  const seedBank = deps.bank ?? SEED_BANK
   const storage = deps.storage
+  let bank = loadStoredBank(storage) ?? seedBank
   const state: EngineState = {
     booted: false,
     profiles: [],
@@ -156,6 +165,8 @@ export function createEngine(deps: EngineDeps): Engine {
   let session: PracticeSession | null = null
   /** 测验会话（内存态，不持久化）：属于当前档案，进/删档案即作废 */
   let quiz: QuizSession | null = null
+  /** 待确认的题库导入（06 票）：importBank 校验通过后暂存于此，confirmBankImport 才落库 */
+  let pendingImport: { text: string; bank: Bank } | null = null
 
   /**
    * 引导（幂等）：载入档案索引；仅当索引键完全不存在且检测到旧单档案键时迁移。
@@ -213,6 +224,26 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   }
 
+  /** 题库状态视图（06 票）：来源行 + bank 级形态提示（对导入题库降为警告的口径在导入后常驻可见） */
+  function bankStatusVm(): BankVm {
+    const imported = bank !== seedBank
+    const warnings = imported ? checkImportable(bank).warnings : []
+    return {
+      sourceLabel: `当前生效：${imported ? '导入的题库' : '内置题库'} · ${bank.questions.length} 题`,
+      warningsNote:
+        warnings.length > 0
+          ? `导入的题库带 ${warnings.length} 条形态提示（${BANK_SHAPE_NOTE}，不阻断）：${warnings.join('；')}`
+          : null,
+      restoreConfirm: imported
+        ? {
+            title: '恢复内置题库？',
+            body: `将弃用导入的题库（${bank.questions.length} 题），回到应用内置题库（${seedBank.questions.length} 题）。档案、错题本、设置等学习状态不受影响；进行中的练习 / 测验进度会作废。`,
+            ok: '恢复内置题库',
+          }
+        : null,
+    }
+  }
+
   function buildVm(opts: {
     ok: boolean
     nav?: AppVm['nav']
@@ -221,6 +252,8 @@ export function createEngine(deps: EngineDeps): Engine {
     file?: ExportFileVm
     /** 首访引导（仅创建第一个档案的成功响应携带；出现即已落档） */
     onboarding?: AppVm['onboarding']
+    /** 题库导入校验报告（仅 importBank 命令携带；壳渲染进报告页题库卡） */
+    bankImport?: AppVm['bankImport']
   }): AppVm {
     const currentRecord = state.currentProfileId ? byId(state.currentProfileId) : undefined
     const answering = session?.prog != null && !session.prog.resolved
@@ -258,6 +291,8 @@ export function createEngine(deps: EngineDeps): Engine {
       cheatLabel: quizActive ? '速查表（测验中锁定）' : '速查表',
       settings: settings ? settingsVm(settings, bank.scope) : null,
       report: records && currentRecord ? reportOf(currentRecord, records, now) : null,
+      bank: currentRecord ? bankStatusVm() : null,
+      bankImport: opts.bankImport ?? null,
       file: opts.file ?? null,
       onboarding: opts.onboarding ?? null,
       nav: opts.nav ?? null,
@@ -763,6 +798,93 @@ export function createEngine(deps: EngineDeps): Engine {
         ok: true,
         notice: `已导出题库 JSON「${filename}」——文件里带逐字段注释模板，可在文件里改题`,
         file: { kind: 'json', filename, content: buildBankExport(bank) },
+      })
+    },
+
+    /* ---- 题库导入（06 票：导入即校验，不过不落库） ---- */
+
+    importBank(text) {
+      ensureBoot()
+      if (!state.currentProfileId) return reject('先在选择页进入你的档案，再导入题库')
+      const fail = (report: BankImportVm, notice: string): AppVm =>
+        buildVm({ ok: false, notice, bankImport: report })
+      const parsed = parseBankImport(text)
+      if (typeof parsed === 'string') {
+        pendingImport = null // 任何被拦下的导入都作废早前暂存：不过不落库不留尾巴
+        return fail(
+          {
+            blockers: [parsed],
+            blockersLabel: '校验未过——这份文件读不出来，没有导入（题库与学习状态未动）：',
+            warnings: [],
+            warningsLabel: null,
+            confirm: null,
+          },
+          parsed,
+        )
+      }
+      const { blockers, warnings } = checkImportable(parsed)
+      if (blockers.length > 0) {
+        pendingImport = null // 同上：换一份文件重新来过
+        return fail(
+          {
+            blockers,
+            blockersLabel: `校验未过——${blockers.length} 个问题必须先修复，这份文件没有导入（题库与学习状态未动）：`,
+            warnings,
+            warningsLabel:
+              warnings.length > 0
+                ? `另有 ${warnings.length} 条形态提示（${BANK_SHAPE_NOTE}，不阻断）：`
+                : null,
+            confirm: null,
+          },
+          `这份题库导入被拦下：${blockers.length} 个问题必须先修复（见下方校验报告）——题库与学习状态未动`,
+        )
+      }
+      pendingImport = { text, bank: parsed }
+      const warnNote =
+        warnings.length > 0 ? `，${warnings.length} 条形态提示（${BANK_SHAPE_NOTE}——不阻断，个人题库可自由增删，导入后题库卡会常驻提示）` : ''
+      return buildVm({
+        ok: true,
+        bankImport: {
+          blockers: [],
+          blockersLabel: null, // 通过即无报告头（壳按 blockers 非空才渲染报告区）
+          warnings,
+          warningsLabel: null,
+          confirm: {
+            title: '导入这份题库？',
+            body: `校验通过：${parsed.questions.length} 题${warnNote}。导入后应用优先使用这份题库（重新打开仍在）；档案、错题本、设置等学习状态不受影响；进行中的练习 / 测验进度会作废。`,
+            ok: '导入题库',
+          },
+        },
+      })
+    },
+
+    confirmBankImport() {
+      ensureBoot()
+      if (!state.currentProfileId) return reject('先在选择页进入你的档案，再导入题库')
+      if (!pendingImport) return reject('先选择一份通过校验的题库文件，再确认导入')
+      storage.set(BANK_STORE_KEY, pendingImport.text) // 存导入文件原文：读侧重走同一套解析与校验
+      bank = pendingImport.bank
+      const count = pendingImport.bank.questions.length
+      pendingImport = null
+      session = null // 题库整体换血：进行中的练习 / 测验会话作废（题目引用的题库已换）
+      quiz = null
+      return buildVm({
+        ok: true,
+        notice: `已导入题库（${count} 题）——应用现在优先使用这份题库；「恢复内置题库」随时可退回`,
+      })
+    },
+
+    restoreBank() {
+      ensureBoot()
+      if (!state.currentProfileId) return reject('先在选择页进入你的档案，再恢复内置题库')
+      if (bank === seedBank) return reject('当前生效的已经是内置题库')
+      storage.remove(BANK_STORE_KEY)
+      bank = seedBank
+      session = null
+      quiz = null
+      return buildVm({
+        ok: true,
+        notice: `已恢复内置题库（${bank.questions.length} 题）`,
       })
     },
   }

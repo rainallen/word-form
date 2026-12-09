@@ -605,6 +605,14 @@ button.rrow:hover { background: var(--bg); }
 }
 .rep-backup.stale { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line); }
 
+/* ---- 题库卡（06 票）：来源行 + 导入校验报告 ---- */
+.bank-source { font-weight: 650; margin: 6px 0 2px; }
+#bank-import-report { margin-top: 12px; }
+#bank-import-report .rep-line.bad { color: var(--bad); }
+.bank-issues { margin: 6px 0 0; padding-left: 18px; color: var(--sub); font-size: 12.5px; }
+.bank-issues li { margin: 2px 0; line-height: 1.6; }
+.bank-issues.warn li { color: var(--warn-ink); }
+
 /* ---- 方法页（15 票）：头部横排、总纲三卡、例题三步走查 ---- */
 #view-method .view-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .steps3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
