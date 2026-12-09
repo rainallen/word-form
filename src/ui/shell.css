@@ -373,6 +373,16 @@ body.picking .topbar, body.picking main, body.picking footer { display: none; }
 .fill:focus { outline: none; border-bottom-color: var(--brand); }
 .fill:disabled { color: var(--sub); }
 
+/* 第 3 步拼装区（04 票）：按词性全量块 + ⌫/清空；块面无任何「答案高亮」形态（防泄底） */
+.build-zone { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.bt-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.bt { border: 1px solid var(--line); background: var(--card); border-radius: 7px; padding: 5px 11px; font-size: 13px; }
+.bt:hover:not(:disabled) { background: var(--brand-soft); border-color: #bcd4f2; }
+.bt-word, .bt-func { font-weight: 600; }
+.bt-suffix, .bt-prefix { border-style: dashed; color: var(--brand-deep); }
+.bt:disabled { opacity: 0.4; cursor: not-allowed; }
+.build-ops { display: flex; align-items: center; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
+
 .banner { margin-top: 14px; border-radius: 8px; padding: 10px 14px; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .banner .w { font-weight: 400; color: var(--ink2); }
 .banner.ok { background: var(--good-soft); border: 1px solid #b9d9c4; color: var(--good); }

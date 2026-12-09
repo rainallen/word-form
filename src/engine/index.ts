@@ -37,7 +37,9 @@ import {
 } from './settings'
 import {
   bumpDaily,
+  buildTilesOf,
   commitResolution,
+  foldBuild,
   freshProgress,
   gradeFill,
   isCleanPass,
@@ -46,12 +48,14 @@ import {
   redoEnqueue,
   saveRecords,
   sessionVm,
+  setBuild,
   type PracticeSession,
   type ProfileRecords,
   type QuestionProgress,
 } from './practice'
 import { drawRound, loadRound, markDone, saveRound } from './round'
 import { commitGroup, loadRecent, markEver, saveRecent } from './recent'
+import { applyTile } from './tilebuild'
 import { assembleQuiz, commitQuizWrongs, gradeQuiz, isAnswered, quizVm, type QuizSession, type QuizWrong } from './quiz'
 import { isRedoEligible, pickRedoServing, wrongbookVm } from './wrongbook'
 import { PROFILES_KEY, SCHEMA_VERSION, legacyKeys } from './persistence'
@@ -76,6 +80,8 @@ export type {
   Clock,
   Rng,
   AppVm,
+  BuildTileVm,
+  BuildVm,
   OnboardingVm,
   ProfileCardVm,
   ProfileInput,
@@ -580,6 +586,33 @@ export function createEngine(deps: EngineDeps): Engine {
       } else {
         gate.prog.fills.push({ attempt: result.attempt, ...result.attribution })
       }
+      return buildVm({ ok: true })
+    },
+    tapBuildTile(index) {
+      const gate = stepGate(3, '现在不在第 3 步')
+      if ('vm' in gate) return gate.vm
+      const q = session!.queue[session!.idx]!
+      const tiles = buildTilesOf(q)
+      if (!Number.isInteger(index) || index < 0 || index >= tiles.length) return reject('没有这个块')
+      if (applyTile(foldBuild(gate.prog.buildSeq, tiles), tiles[index]!) === null) {
+        return reject('这个块现在接不上')
+      }
+      setBuild(gate.prog, [...gate.prog.buildSeq, index], q)
+      return buildVm({ ok: true })
+    },
+    backspaceBuild() {
+      const gate = stepGate(3, '现在不在第 3 步')
+      if ('vm' in gate) return gate.vm
+      const prog = gate.prog
+      if (prog.buildSeq.length === 0) return reject('还没有可退的块')
+      setBuild(prog, prog.buildSeq.slice(0, -1), session!.queue[session!.idx]!)
+      return buildVm({ ok: true })
+    },
+    clearBuild() {
+      const gate = stepGate(3, '现在不在第 3 步')
+      if ('vm' in gate) return gate.vm
+      if (gate.prog.buildSeq.length === 0) return reject('还没有可拼的块')
+      setBuild(gate.prog, [], session!.queue[session!.idx]!)
       return buildVm({ ok: true })
     },
     revealAnswer() {

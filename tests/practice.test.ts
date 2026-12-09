@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { fixedClock, memoryStorage, seededRng } from './helpers/doubles'
 import { createEngine } from '../src/engine'
 import type { Engine } from '../src/engine'
-import { SEED_BANK } from '../src/data'
+import { SEED_BANK, TILE_SETS } from '../src/data'
 import type { Bank, Pos, QuestionRecord } from '../src/data'
 import type { MemoryStorage } from './helpers/doubles'
 
@@ -109,6 +109,32 @@ const SOLO_CROSS_BANK: Bank = {
   questions: [T3],
   cheat: [],
   scope: [{ g: '所有格', leaves: ["所有格 · 's/of"] }],
+}
+
+/**
+ * 手工题四（04 票）：动词三块拼装——are + play + -ing = are playing
+ * （功能词前导自成一词 + 词缀合并进末词，票面点名的多词答案形态之一）
+ */
+const T4: QuestionRecord = {
+  ...T1,
+  id: 't4',
+  pre: 'Look! The children ',
+  post: ' football now.',
+  given: 'play',
+  pos: '动词',
+  point: '现在进行时',
+  pointOptions: ['现在进行时', '一般过去时', '动词不定式', '情态动词后接原形'],
+  answer: 'are playing',
+  wrong: {},
+  clues: ['CLUE-4-1'],
+  cheatRefs: [{ g: '动词', rows: [0] }],
+}
+
+/** 单题库（动词三块拼装题）：当前题恒为 T4 */
+const SOLO_VERB_BANK: Bank = {
+  questions: [T4],
+  cheat: [],
+  scope: [{ g: '动词', leaves: ['现在进行时'] }],
 }
 
 function newEngine(storage: MemoryStorage, bank: Bank = TEST_BANK): Engine {
@@ -952,6 +978,176 @@ describe('速查表浮层提示（05 票：答题期间只有全表）', () => {
     engine.nextQuestion() // 单题库 → 组末小结，无进行中题目
     const summary = engine.startPractice() // 再开一组，回到作答期
     expect(summary.cheatNote).toContain('答题期间')
+  })
+})
+
+describe('第 3 步 · 点选构造拼装区（04 票）', () => {
+  /** 名词题走到第 3 步（当前题恒为 T2：student → students，名词块集合） */
+  function nounStage3(engine: Engine) {
+    const rec = currentRecord(engine.startPractice(), SOLO_HARD_BANK)
+    engine.pickPos(rec.pos)
+    engine.togglePoint(rec.point)
+    engine.submitPoints()
+    return rec
+  }
+
+  it('拼装区按所给词词性出块：原形块居首 + 与 TILE_SETS 单源一致的固定全量（不裁剪不排序）', () => {
+    const { engine } = entered(SOLO_BANK) // T1 副词
+    toStage3(engine)
+    const s3 = engine.toggleMark().practice!.question!.steps[2] // 任意命令的 vm 都带拼装区
+    expect(s3.build).not.toBeNull()
+    expect(s3.build!.built).toBe('')
+    expect(s3.build!.canBackspace).toBe(false)
+    expect(s3.build!.tiles[0]).toEqual({ kind: 'word', text: 'carefully', disabled: false })
+    // 单源：vm 块与数据模块 TILE_SETS 逐块一致（壳只消费不复制）
+    expect(s3.build!.tiles.slice(1).map(({ kind, text }) => ({ kind, text }))).toEqual(
+      TILE_SETS['副词'].map(({ kind, text }) => ({ kind, text })),
+    )
+    // 其余步骤与已完成的第 3 步重看都不带拼装区
+    expect(engine.toggleMark().practice!.question!.steps[0].build ?? null).toBeNull()
+    expect(engine.toggleMark().practice!.question!.steps[1].build ?? null).toBeNull()
+
+    const { engine: e2 } = entered(SOLO_HARD_BANK) // T2 名词
+    nounStage3(e2)
+    const tiles = e2.toggleMark().practice!.question!.steps[2].build!.tiles
+    expect(tiles.slice(1).map(({ kind, text }) => ({ kind, text }))).toEqual(
+      TILE_SETS['名词'].map(({ kind, text }) => ({ kind, text })),
+    )
+  })
+
+  it('点块线性追加、多词块自动带空格：more + carefully 折算出「more carefully」', () => {
+    const { engine } = entered(SOLO_BANK)
+    toStage3(engine)
+    const more = engine.toggleMark().practice!.question!.steps[2].build!.tiles.findIndex((t) => t.text === 'more')
+    const root = 0
+    let vm = engine.tapBuildTile(more)
+    expect(vm.ok).toBe(true)
+    let s3 = vm.practice!.question!.steps[2]
+    expect(s3.build!.built).toBe('more')
+    expect(s3.build!.canBackspace).toBe(true)
+    expect(s3.lastFill).toBe('more') // 拼装同步输入草稿（单源恢复值）
+
+    vm = engine.tapBuildTile(root)
+    s3 = vm.practice!.question!.steps[2]
+    expect(s3.build!.built).toBe('more carefully') // 功能词块点击自动带空格
+    expect(s3.lastFill).toBe('more carefully')
+  })
+
+  it('词缀块走正字法合并：carefully + -er 折算「carefullier」（变 y 为 i），不可接的块在 vm 标禁用', () => {
+    const { engine } = entered(SOLO_BANK)
+    toStage3(engine)
+    engine.tapBuildTile(0) // 原形块先挂上词干（空串上后缀无处可挂）
+    const er = engine.toggleMark().practice!.question!.steps[2].build!.tiles.findIndex((t) => t.text === '-er')
+    const vm = engine.tapBuildTile(er)
+    expect(vm.practice!.question!.steps[2].build!.built).toBe('carefullier')
+
+    // 名词题：非 y 结尾词干上「-ies」（去尾变 y）接不上 → vm 禁用；点它被引擎拒绝
+    const { engine: e2 } = entered(SOLO_HARD_BANK)
+    nounStage3(e2)
+    let s3 = e2.toggleMark().practice!.question!.steps[2]
+    const ies = s3.build!.tiles.findIndex((t) => t.text === '-ies')
+    expect(s3.build!.tiles[ies]!.disabled).toBe(true)
+    expect(e2.tapBuildTile(ies).ok).toBe(false)
+
+    // 名词原形 + -s 直加：students
+    const s = s3.build!.tiles.findIndex((t) => t.text === '-s')
+    const vm2 = e2.tapBuildTile(0) // 原形块：当帧折算出原形
+    expect(vm2.practice!.question!.steps[2].build!.built).toBe('student')
+    e2.tapBuildTile(s)
+    expect(e2.toggleMark().practice!.question!.steps[2].build!.built).toBe('students')
+  })
+
+  it('⌫ 退格删末块、清空重拼；清到零块时输入草稿一并清空', () => {
+    const { engine } = entered(SOLO_BANK)
+    toStage3(engine)
+    const more = engine.toggleMark().practice!.question!.steps[2].build!.tiles.findIndex((t) => t.text === 'more')
+    engine.tapBuildTile(more)
+    engine.tapBuildTile(0)
+    let vm = engine.backspaceBuild()
+    expect(vm.ok).toBe(true)
+    expect(vm.practice!.question!.steps[2].build!.built).toBe('more')
+    expect(vm.practice!.question!.steps[2].lastFill).toBe('more')
+
+    vm = engine.backspaceBuild()
+    expect(vm.practice!.question!.steps[2].build!.built).toBe('')
+    expect(vm.practice!.question!.steps[2].lastFill).toBeNull() // 草稿随清零而清（空串渲染为 null，输入框随之清空）
+    expect(vm.practice!.question!.steps[2].build!.canBackspace).toBe(false)
+    expect(engine.backspaceBuild().ok).toBe(false) // 无块可退
+
+    engine.tapBuildTile(more)
+    const cleared = engine.clearBuild()
+    expect(cleared.practice!.question!.steps[2].build!.built).toBe('')
+    expect(cleared.practice!.question!.steps[2].lastFill).toBeNull() // 草稿一并清空
+    expect(engine.clearBuild().ok).toBe(false) // 无块可清
+  })
+
+  it('守卫：不在第 3 步 / 越界下标 / 未拼时接词缀块，一律拒绝且状态不变', () => {
+    const { engine } = entered(SOLO_BANK)
+    engine.startPractice()
+    expect(engine.tapBuildTile(0).ok).toBe(false) // 第 1 步
+    expect(engine.backspaceBuild().ok).toBe(false)
+    expect(engine.clearBuild().ok).toBe(false)
+    const rec = toStage3(engine)
+    expect(engine.tapBuildTile(99).ok).toBe(false)
+    const suffix = engine.toggleMark().practice!.question!.steps[2].build!.tiles.findIndex((t) => t.kind === 'suffix')
+    expect(engine.tapBuildTile(suffix).ok).toBe(false) // 空串上接后缀：无处可挂
+    expect(engine.submitFill(rec.answer).practice!.question!.resolved).toBe(true)
+    expect(engine.tapBuildTile(0).ok).toBe(false) // resolved 后不再受理
+  })
+
+  it('拼出正确答案提交通过：more + carefully 走同一条 submitFill，一次过关', () => {
+    const { engine } = entered(SOLO_BANK)
+    toStage3(engine)
+    const more = engine.toggleMark().practice!.question!.steps[2].build!.tiles.findIndex((t) => t.text === 'more')
+    engine.tapBuildTile(more)
+    engine.tapBuildTile(0)
+    const built = engine.toggleMark().practice!.question!.steps[2].build!.built
+    const vm = engine.submitFill(built)
+    const q = vm.practice!.question!
+    expect(q.resolved).toBe(true)
+    expect(q.explain!.outcome).toBe('clean') // 与打字提交同口径：无拦截无判错
+    expect(q.intercepts).toBe(0)
+  })
+
+  it('拼错的串可见归因：carefullier 判「形式错」停在第 3 步可重拼（判分规则零改动）', () => {
+    const { engine } = entered(SOLO_BANK)
+    toStage3(engine)
+    engine.tapBuildTile(0)
+    const er = engine.toggleMark().practice!.question!.steps[2].build!.tiles.findIndex((t) => t.text === '-er')
+    engine.tapBuildTile(er)
+    const built = engine.toggleMark().practice!.question!.steps[2].build!.built
+    const vm = engine.submitFill(built)
+    const q = vm.practice!.question!
+    expect(q.resolved).toBe(false)
+    const s3 = q.steps[2]
+    expect(s3.fillWrong!.attempt).toBe('carefullier')
+    expect(s3.fillWrong!.type).toBe('形式错') // 查不到映射的默认归因——与打字同一条 gradeFill
+    expect(s3.build).not.toBeNull() // 判错后拼装区仍在，可改拼重交
+  })
+
+  it('resolved 后第 3 步重看不带拼装区（讲解形态只有填空对照与错因）', () => {
+    const { engine } = entered(SOLO_BANK)
+    const rec = toStage3(engine)
+    engine.submitFill(rec.answer)
+    expect(engine.toggleMark().practice!.question!.steps[2].build ?? null).toBeNull()
+  })
+
+  it('动词三块拼装：are + 原形 + -ing = are playing（功能词前导、词缀合并末词），提交一次过关', () => {
+    const { engine } = entered(SOLO_VERB_BANK)
+    engine.startPractice()
+    engine.pickPos(T4.pos)
+    engine.togglePoint(T4.point)
+    engine.submitPoints()
+    const tileOf = (text: string) =>
+      engine.toggleMark().practice!.question!.steps[2].build!.tiles.findIndex((t) => t.text === text)
+    engine.tapBuildTile(tileOf('are'))
+    engine.tapBuildTile(tileOf('play')) // 原形块（居首）
+    engine.tapBuildTile(tileOf('-ing')) // 词缀块合并进末词 play → playing
+    const built = engine.toggleMark().practice!.question!.steps[2].build!.built
+    expect(built).toBe('are playing')
+    const vm = engine.submitFill(built)
+    expect(vm.practice!.question!.resolved).toBe(true)
+    expect(vm.practice!.question!.explain!.outcome).toBe('clean')
   })
 })
 
