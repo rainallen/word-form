@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createEngine } from '../src/engine'
-import { SEED_BANK } from '../src/data'
-import type { Bank } from '../src/data'
+import { POS, SEED_BANK, TILE_SETS } from '../src/data'
+import type { Bank, Pos } from '../src/data'
 import { fixedClock, memoryStorage, seededRng } from './helpers/doubles'
 
 // 02 票：题库校验器。被测接缝 = 引擎命令 validateBank()（题库经构造注入，默认种子题库）。
@@ -399,5 +399,84 @@ describe('题库内容承诺（12 票：50 题 / 27 叶全覆盖 / 3:7 配比）
     const annotated = SEED_BANK.questions.filter((q) => q.subPoints !== undefined)
     expect(annotated.map((q) => q.id)).toEqual(['poss1'])
     expect(annotated[0]!.subPoints).toEqual(['单复数（不规则）'])
+  })
+})
+
+// ---- 03 票：点选块集合 ----
+// 集合按所给词词性分组、固定全量：不读题面特征、不读学生历史——防泄底由结构保证
+// （模块级纯常量、零参数，与题库/档案数据无 import 关系），本块锚定数据形状。
+describe('点选块集合（03 票：按词性分组的静态全量）', () => {
+  const texts = (pos: Pos) => TILE_SETS[pos].map((t) => t.text)
+
+  it('六个词性各有一份块集合（键集与六词性完全一致）', () => {
+    expect(Object.keys(TILE_SETS).sort()).toEqual([...POS].sort())
+  })
+
+  it('形容词与副词引用同一份数组（共用集合单源，壳与引擎只消费不复制）', () => {
+    expect(TILE_SETS['形容词']).toBe(TILE_SETS['副词'])
+  })
+
+  it('动词集合含锁定的功能词与词缀块，及否定前缀 dis-', () => {
+    expect(texts('动词')).toEqual(
+      expect.arrayContaining(['-s', '-es', '-ed', '-ing', 'to', 'is', 'am', 'are', 'was', 'were', 'dis-']),
+    )
+  })
+
+  it('名词集合含 -s / -es / -ies（去尾变 y）与两式所有格、of 结构块', () => {
+    expect(texts('名词')).toEqual(expect.arrayContaining(['-s', '-es', '-ies', "'s", "'", 'of']))
+  })
+
+  it('形容词/副词集合含锁定的词缀与程度功能词', () => {
+    expect(texts('形容词')).toEqual(
+      expect.arrayContaining(['-er', '-est', '-ly', 'more', 'most', 'un-', 'im-', 'dis-']),
+    )
+  })
+
+  it('代词集合是人称代词全表：题库全部代词答案都是集合里的整词块', () => {
+    const answers = SEED_BANK.questions.filter((q) => q.pos === '代词').map((q) => q.answer)
+    expect(answers.length).toBeGreaterThan(0)
+    for (const a of answers) expect(texts('代词')).toContain(a)
+  })
+
+  it('数词集合含序数词整词块：题库全部数词答案都在集合里', () => {
+    const answers = SEED_BANK.questions.filter((q) => q.pos === '数词').map((q) => q.answer)
+    expect(answers.length).toBeGreaterThan(0)
+    for (const a of answers) expect(texts('数词')).toContain(a)
+  })
+})
+
+// ---- 03 票：点选块「可拼出」断言（坏题注入族，沿用 02 票纪律） ----
+// 全部 50 题答案（含多词答案 are playing / to catch）可由所给词 + 所属词性集合的块拼出，
+// 这一基线由上面的「种子数据全绿」两用例承载；本族证明拼不出的坏题确实被拒。
+describe('题库校验：点选块「可拼出」断言（03 票）', () => {
+  it('答案无法由所给词 + 词性块集合拼出 → question/answer-unbuildable', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'p2').answer = 'xyz' // 副词集合拼不出的串
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('question/answer-unbuildable')
+  })
+
+  it('块集合按词性把关：动词题拼 un- 前缀被拒（un- 只在形容词/副词集合里）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'neg1').answer = 'unagree'
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('question/answer-unbuildable')
+  })
+
+  it('数词靠序数词整词块把关：nineth 不是集合里的块 → 拒（连带 wrong 键与 answer 相等）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'q3').answer = 'nineth'
+    })
+    expect(codes(report)).toContain('question/answer-unbuildable')
+  })
+
+  it('动词 -es 含变 y 为 i 通路：study → studies 这类合法未来题不误拒（code-review 修复）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'tri2').given = 'study'
+      byId(b, 'tri2').answer = 'studies'
+    })
+    expect(codes(report)).not.toContain('question/answer-unbuildable')
   })
 })
