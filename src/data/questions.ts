@@ -694,6 +694,8 @@ export const QUESTIONS: QuestionRecord[] = [
     given: 'child',
     pos: '名词',
     point: "所有格 · 's/of",
+    // 产出交叉：child → children（不规则复数）→ children's（所有格）——50 题里唯一标注（01 票）
+    subPoints: ['单复数（不规则）'],
     pointOptions: ["所有格 · 's/of", '单复数（规则）', '单复数（不规则）', '不可数名词'],
     pointHint: '空格和 Day 连在一起，是"孩子们的节日"——"谁的"要用名词所有格：考所有格 · \'s/of。',
     icptWhy:

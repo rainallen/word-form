@@ -623,11 +623,13 @@ export interface Engine {
   submitQuiz(): AppVm
   /** 复盘行展开/收起切换（错题默认展开、对题默认收起；按卷内题号寻址，仅交卷后可用） */
   toggleReviewItem(no: number): AppVm
-  /* ---- 出口（14 票：JSON 备份 / 导入恢复 / 文本报告） ---- */
+  /* ---- 出口（14 票：JSON 备份 / 导入恢复 / 文本报告；05 票：题库 JSON 导出） ---- */
   /** 一键导出当前档案的 JSON 备份（完整档案状态 + schemaVersion），并刷新「上次备份时间」 */
   exportBackup(): AppVm
   /** 导入 JSON 备份恢复到**当前档案**的命名空间（档案名与头像不变，其他档案不受影响） */
   importBackup(text: string): AppVm
   /** 导出可读学情报告文本（五节、UTF-8 纯文本、微信可发；文件名含档案名与日期） */
   exportReport(): AppVm
+  /** 导出当前生效的题库为 JSON（完整题库 + 题库 schemaVersion + 逐字段注释模板；文件名含日期） */
+  exportBank(): AppVm
 }

@@ -723,6 +723,13 @@ function renderReport(vm: AppVm): void {
         <label class="btn" for="rep-import-file">导入备份…</label>
         <input type="file" id="rep-import-file" accept="application/json,.json" hidden />
       </div>
+    </div>
+    <div class="card" id="rep-bank">
+      <h3>题库<span class="sub-tag">JSON · 带逐字段注释模板 · 给改题的人</span></h3>
+      <p class="sub">导出当前生效的题库为 JSON 文件：全部题目（含副考点标注）、速查表与考点范围树，文件里带逐字段注释模板——在文件里改题不需要读源码。</p>
+      <div class="next-row">
+        <button type="button" class="btn" id="rep-export-bank">导出题库 JSON</button>
+      </div>
     </div>`
 }
 
@@ -1020,6 +1027,7 @@ export function initShell(engine: Engine): void {
   })
 
   // 学情报告（14 票）：导出按钮转发引擎命令（内容与文件名出自引擎；下载落地是壳的外部能力）
+  // 05 票：题库导出入口在备份区旁，同一转发机制（vm.file → downloadFile）
   $('rep-body').addEventListener('click', (e) => {
     const target = e.target as Element
     if (target.closest('#rep-export-json')) {
@@ -1028,6 +1036,10 @@ export function initShell(engine: Engine): void {
     }
     if (target.closest('#rep-export-txt')) {
       applyVm(engine.exportReport())
+      return
+    }
+    if (target.closest('#rep-export-bank')) {
+      applyVm(engine.exportBank())
     }
   })
   // 导入备份：选文件 → 读文本 → 引擎文案的确认框 → 确认后才发命令（覆盖当前档案的学习状态）。

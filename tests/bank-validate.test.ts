@@ -313,6 +313,72 @@ describe('题库校验：bank 级内容断言（12 票）', () => {
   })
 })
 
+describe('题库校验：副考点标注（01 票：仅产出交叉）', () => {
+  it('poss1 真标注过校验（child → children\'s = 不规则复数 × 所有格 的产出交叉）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'poss1').subPoints = ['单复数（不规则）']
+    })
+    expect(report.ok).toBe(true)
+    expect(report.issues).toEqual([])
+  })
+
+  it('q1 标「单复数（不规则）」拒（families 的 -es 来自主考点自身变化，无残留）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'q1').subPoints = ['单复数（不规则）']
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('question/subpoint-not-crossing')
+  })
+
+  it('sup2 标「单复数（规则）」拒（结构交叉冒充：festivals 复数在句面，空格只产出 happiest）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'sup2').subPoints = ['单复数（规则）']
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('question/subpoint-not-crossing')
+  })
+
+  it('ap2 标「单复数（规则）」拒（twins 复数是给定的，undo{主} 即还原）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'ap2').subPoints = ['单复数（规则）']
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('question/subpoint-not-crossing')
+  })
+
+  it('副考点不在 pointOptions → question/subpoint-not-in-options', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'q1').subPoints = ['比较级']
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('question/subpoint-not-in-options')
+  })
+
+  it('副考点等于主考点 → question/subpoint-equals-point', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'q1').subPoints = ['单复数（规则）']
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('question/subpoint-equals-point')
+  })
+
+  it('副考点彼此重复 → question/subpoint-duplicate', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'poss1').subPoints = ['单复数（规则）', '单复数（规则）']
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('question/subpoint-duplicate')
+  })
+
+  it('主考点无变化签名表条目 → question/change-signature-missing（从严拒标，扩表按需）', () => {
+    const report = validateSabotaged((b) => {
+      byId(b, 'q2').subPoints = ['表目的 to do']
+    })
+    expect(report.ok).toBe(false)
+    expect(codes(report)).toContain('question/change-signature-missing')
+  })
+})
+
 // 直测数据承诺、而非只依赖上面的校验器断言：若 BANK_SIZE 误写成 49、或配比容差被放宽，
 // 守门用例与基线仍会全绿——这两条是内容承诺的独立锚点（02 票族只证明了守门存在）。
 describe('题库内容承诺（12 票：50 题 / 27 叶全覆盖 / 3:7 配比）', () => {
@@ -327,6 +393,12 @@ describe('题库内容承诺（12 票：50 题 / 27 叶全覆盖 / 3:7 配比）
     expect(leaves).toHaveLength(27)
     const covered = new Set(SEED_BANK.questions.map((q) => q.point))
     expect(leaves.filter((leaf) => !covered.has(leaf))).toEqual([])
+  })
+
+  it('副考点仅 poss1 一题标注（唯一产出交叉：children\'s = 不规则复数 × 所有格）', () => {
+    const annotated = SEED_BANK.questions.filter((q) => q.subPoints !== undefined)
+    expect(annotated.map((q) => q.id)).toEqual(['poss1'])
+    expect(annotated[0]!.subPoints).toEqual(['单复数（不规则）'])
   })
 })
 

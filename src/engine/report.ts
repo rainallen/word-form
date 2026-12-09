@@ -198,8 +198,10 @@ function dateTime(ms: number): string {
   return `${dateIso(ms)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-/** 出口文件名：`<前缀>-<档案名>-<YYYY-MM-DD>.<扩展>`；档案名里的文件系统非法字符替换为 _ */
-export function exportFilename(prefix: string, name: string, now: number, ext: 'json' | 'txt'): string {
+/** 出口文件名：`<前缀>-<档案名>-<YYYY-MM-DD>.<扩展>`；档案名里的文件系统非法字符替换为 _。
+ *  name 传 null 表示导出物不属任何档案（如题库）：省去档案名段，`<前缀>-<YYYY-MM-DD>.<扩展>`。 */
+export function exportFilename(prefix: string, name: string | null, now: number, ext: 'json' | 'txt'): string {
+  if (name === null) return `${prefix}-${dateIso(now)}.${ext}`
   const safe = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || '学生'
   return `${prefix}-${safe}-${dateIso(now)}.${ext}`
 }
