@@ -4,6 +4,8 @@
  */
 import type {
   AppVm,
+  BankImportVm,
+  BankVm,
   Engine,
   ExportFileVm,
   HomeTileVm,
@@ -655,6 +657,31 @@ function renderWrongbook(vm: AppVm): void {
 
 /* ---- 学情报告视图（14 票）：五节 + 备份与恢复，全部从 vm.report 渲染，壳不做派生计算 ---- */
 
+/** 题库导入校验报告（06 票）：阻断问题与形态提示分列；文案与分级全部出自引擎 vm */
+function bankImportReportHtml(r: BankImportVm): string {
+  const blockers = r.blockers.map((b) => `<li>${esc(b)}</li>`).join('')
+  const warnings = r.warnings.map((w) => `<li>${esc(w)}</li>`).join('')
+  return `<div id="bank-import-report">
+    <p class="rep-line bad">校验未过——${r.blockers.length} 个问题必须先修复，这份文件没有导入（题库与学习状态未动）：</p>
+    <ul class="bank-issues">${blockers}</ul>
+    ${r.warnings.length > 0 ? `<p class="note">另有 ${r.warnings.length} 条形态提示（题数 / 配比 / 叶子覆盖，不阻断）：</p><ul class="bank-issues warn">${warnings}</ul>` : ''}
+  </div>`
+}
+
+/** 报告页题库卡（06 票）：来源行 + 导入入口 + 恢复出口 + 导入校验报告 */
+function bankCardHtml(b: BankVm, report: BankImportVm | null): string {
+  return `<p class="bank-source">${esc(b.sourceLabel)}</p>
+    ${b.warningsNote ? `<p class="note">${esc(b.warningsNote)}</p>` : ''}
+    <p class="note">导入即校验：题目标注（副考点口径、可拼出、parts 拼回等）必须全过，不过不落库；题数 / 配比 / 叶子覆盖只提示不阻断。导入的题库对全部档案生效，档案、错题本、设置不受影响。</p>
+    <div class="next-row">
+      <button type="button" class="btn" id="rep-export-bank">导出题库 JSON</button>
+      <label class="btn" for="rep-import-bank-file">导入题库…</label>
+      <input type="file" id="rep-import-bank-file" accept="application/json,.json" hidden />
+      ${b.restoreConfirm ? '<button type="button" class="btn" id="rep-restore-bank">恢复内置题库</button>' : ''}
+    </div>
+    ${report && report.blockers.length > 0 ? bankImportReportHtml(report) : ''}`
+}
+
 /** 错因分布行（三节）：错因名 + 条数 + 占比文案（数值全部出自引擎） */
 function repCauseRowHtml(c: ReportCauseVm): string {
   return `<div class="rep-row"><span class="et">${esc(c.label)}</span><b>${c.count} 条</b><span class="note">${esc(c.shareLabel)}</span></div>`
@@ -730,9 +757,7 @@ function renderReport(vm: AppVm): void {
     <div class="card" id="rep-bank">
       <h3>题库<span class="sub-tag">JSON · 带逐字段注释模板 · 给改题的人</span></h3>
       <p class="sub">导出当前生效的题库为 JSON 文件：全部题目（含副考点标注）、速查表与考点范围树，文件里带逐字段注释模板——在文件里改题不需要读源码。</p>
-      <div class="next-row">
-        <button type="button" class="btn" id="rep-export-bank">导出题库 JSON</button>
-      </div>
+      ${vm.bank ? bankCardHtml(vm.bank, vm.bankImport) : ''}
     </div>`
 }
 
@@ -1035,6 +1060,7 @@ export function initShell(engine: Engine): void {
 
   // 学情报告（14 票）：导出按钮转发引擎命令（内容与文件名出自引擎；下载落地是壳的外部能力）
   // 05 票：题库导出入口在备份区旁，同一转发机制（vm.file → downloadFile）
+  // 06 票：恢复内置题库同样先弹引擎文案的确认框，确认才发命令
   $('rep-body').addEventListener('click', (e) => {
     const target = e.target as Element
     if (target.closest('#rep-export-json')) {
@@ -1047,27 +1073,58 @@ export function initShell(engine: Engine): void {
     }
     if (target.closest('#rep-export-bank')) {
       applyVm(engine.exportBank())
+      return
     }
-  })
-  // 导入备份：选文件 → 读文本 → 引擎文案的确认框 → 确认后才发命令（覆盖当前档案的学习状态）。
-  // change 委托在静态容器上——#rep-import-file 随每次重渲染重建，直接挂监听会随旧 DOM 一起丢失
-  $('rep-body').addEventListener('change', (e) => {
-    const input = e.target as HTMLInputElement
-    if (input.id !== 'rep-import-file') return
-    const file = input.files?.[0]
-    input.value = '' // 复位选择，允许紧接着重选同一份文件
-    if (!file) return
-    void file.text().then((text) => {
-      const spec = latestVm!.report?.backup.importConfirm
+    if (target.closest('#rep-restore-bank')) {
+      const spec = latestVm!.bank?.restoreConfirm
       if (!spec) return
       openConfirm({
         title: spec.title,
         body: spec.body,
         ok: spec.ok,
+        danger: true,
         onOk: () => {
-          applyVm(engine.importBackup(text))
+          applyVm(engine.restoreBank())
         },
       })
+    }
+  })
+  // 导入备份 / 导入题库：选文件 → 读文本 → 引擎把关 → 确认后才发落库命令。
+  // 备份的确认文案先备好（vm.report.backup.importConfirm）；题库先跑引擎校验命令
+  //（06 票导入即校验：vm.bankImport 报告随 vm 渲染，通过才开确认框——不过不落库）。
+  // change 委托在静态容器上——文件输入随每次重渲染重建，直接挂监听会随旧 DOM 一起丢失
+  $('rep-body').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement
+    if (input.id !== 'rep-import-file' && input.id !== 'rep-import-bank-file') return
+    const file = input.files?.[0]
+    input.value = '' // 复位选择，允许紧接着重选同一份文件
+    if (!file) return
+    void file.text().then((text) => {
+      if (input.id === 'rep-import-file') {
+        const spec = latestVm!.report?.backup.importConfirm
+        if (!spec) return
+        openConfirm({
+          title: spec.title,
+          body: spec.body,
+          ok: spec.ok,
+          onOk: () => {
+            applyVm(engine.importBackup(text))
+          },
+        })
+        return
+      }
+      applyVm(engine.importBank(text)) // 校验报告 / 拒绝提示随 vm 呈现；失败路径到此为止
+      const spec = latestVm!.bankImport?.confirm
+      if (spec) {
+        openConfirm({
+          title: spec.title,
+          body: spec.body,
+          ok: spec.ok,
+          onOk: () => {
+            applyVm(engine.confirmBankImport())
+          },
+        })
+      }
     })
   })
 

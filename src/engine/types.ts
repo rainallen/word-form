@@ -459,6 +459,29 @@ export interface ExportFileVm {
   content: string
 }
 
+/**
+ * 题库导入的校验报告视图（06 票）：断言两级分列——题级/结构级是阻断（不过不落库），
+ * bank 级形态断言（题数 / 配比 / 叶子覆盖）降为提示。仅 importBank 命令的返回携带。
+ */
+export interface BankImportVm {
+  /** 阻断问题（非空 = 导入被拦下，题库与学习状态完全不动） */
+  blockers: string[]
+  /** bank 级形态提示：报告里点名、不阻断——个人题库可自由增删 */
+  warnings: string[]
+  /** 校验通过后的确认弹窗文案（导入确认语义沿 14 票备份导入）；有阻断时为 null */
+  confirm: { title: string; body: string; ok: string } | null
+}
+
+/** 题库状态视图（06 票）：当前生效题库的来源行与「恢复内置题库」出口（报告页题库卡渲染） */
+export interface BankVm {
+  /** 来源行（如「当前生效：导入的题库 · 12 题」） */
+  sourceLabel: string
+  /** 导入题库生效且带 bank 级形态提示时的说明行；内置题库为 null */
+  warningsNote: string | null
+  /** 恢复内置题库的确认弹窗文案；内置题库生效时为 null（按钮不出现） */
+  restoreConfirm: { title: string; body: string; ok: string } | null
+}
+
 /** 范围树组头视图：组态（全选/半选/全不选）与计数文案由引擎成文 */
 export interface ScopeGroupVm {
   g: string
@@ -563,6 +586,10 @@ export interface AppVm {
   report: ReportVm | null
   /** 导出文件（仅导出命令的返回非 null；壳消费触发下载后即弃） */
   file: ExportFileVm | null
+  /** 题库状态（报告页题库卡：来源行 / 形态提示 / 恢复出口；未进入档案时为 null——与 report 同门槛） */
+  bank: BankVm | null
+  /** 题库导入校验报告（仅 importBank 命令的返回非 null；壳渲染进报告页题库卡） */
+  bankImport: BankImportVm | null
   /** 首访方法页引导（仅创建第一个档案的成功响应非 null；出现即已落档，不会再次出现） */
   onboarding: OnboardingVm | null
   /** 命令后的导航意图：'pick' 回选择页、'home' 进首页、'practice' 进练习页、'quiz' 进测验页；null = 原地不动 */
@@ -640,4 +667,12 @@ export interface Engine {
   exportReport(): AppVm
   /** 导出当前生效的题库为 JSON（完整题库 + 题库 schemaVersion + 逐字段注释模板；文件名含日期） */
   exportBank(): AppVm
+  /* ---- 题库导入（06 票：导入即校验，不过不落库；确认语义沿 14 票备份导入） ---- */
+  /** 校验并暂存待导入题库：题级断言不过 → vm.bankImport 报告 + 拒绝（题库与学习状态不动）；
+   *  通过（bank 级形态断言降为提示）→ vm.bankImport.confirm 携带确认弹窗文案，等确认命令落库 */
+  importBank(text: string): AppVm
+  /** 确认落库：暂存的导入题库即时生效并持久化（此后打开应用优先加载），学习状态不动 */
+  confirmBankImport(): AppVm
+  /** 恢复内置题库（确认文案在 vm.bank.restoreConfirm）：移除已导入题库、回到内置题库 */
+  restoreBank(): AppVm
 }

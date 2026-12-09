@@ -15,6 +15,9 @@ export const PROFILES_KEY = `${APP_NS}.profiles`
 /** 全局首访引导标记键（15 票）：出现一次即写入，非档案数据（不属任何命名空间） */
 export const ONBOARD_KEY = `${APP_NS}.onboard`
 
+/** 全局已导入题库键（06 票）：非档案数据（不属任何命名空间），在 bankio 定义载荷 */
+export const BANK_STORE_KEY = `${APP_NS}.bank`
+
 /** 当前持久化结构版本 */
 export const SCHEMA_VERSION = 1
 
@@ -63,11 +66,16 @@ export function keysWithPrefix(storage: StorageAdapter, prefix: string): string[
  * 旧单档案版本的键：应用前缀下、除档案索引键以外的全部键，
  * 但排除已带档案段的键（`wt.p<N>.*` 是本版命名空间，不是旧版数据——
  * 索引缺失/损坏时误迁会造成 `wt.p1.p1.*` 双重嵌套并覆盖档案记录）
- * 与首访引导标记键（`wt.onboard` 是本版全局键，也不是旧版数据）。
+ * 与全局键（`wt.onboard` 首访引导、`wt.bank` 已导入题库——都不是旧版数据）。
  * （旧版本无档案概念，键形如 `wt.settings`；检测到即整段迁入第一个档案）
  */
 export function legacyKeys(storage: StorageAdapter): string[] {
   return storage.keys().filter(
-    (k) => k.startsWith(`${APP_NS}.`) && k !== PROFILES_KEY && k !== ONBOARD_KEY && !/^wt\.p\d+\./.test(k),
+    (k) =>
+      k.startsWith(`${APP_NS}.`) &&
+      k !== PROFILES_KEY &&
+      k !== ONBOARD_KEY &&
+      k !== BANK_STORE_KEY &&
+      !/^wt\.p\d+\./.test(k),
   )
 }
